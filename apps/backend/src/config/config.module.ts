@@ -46,13 +46,17 @@ export const USDC_MINT_BY_CLUSTER = {
         // Independent from OAuth credentials; shared with the sandbox callback setup.
         NOMBA_SANDBOX_WEBHOOK_SECRET: Joi.string().allow('').optional(),
         FIAT_NGN_ACCOUNT_PROVIDER: Joi.string()
-          .valid('nomba', 'paga')
+          .valid('nomba', 'paga', 'bitnob')
           .allow('')
           .default(''),
         FIAT_BANKING_PROVIDERS: Joi.string().allow('').default(''),
         PAGA_SANDBOX_PUBLIC_KEY: Joi.string().allow('').optional(),
         PAGA_SANDBOX_SECRET_KEY: Joi.string().allow('').optional(),
         PAGA_SANDBOX_HASH_KEY: Joi.string().allow('').optional(),
+        // Bitnob serves sandbox and live from one host; the keys choose.
+        BITNOB_SANDBOX_CLIENT_ID: Joi.string().allow('').optional(),
+        BITNOB_SANDBOX_CLIENT_SECRET: Joi.string().allow('').optional(),
+        BITNOB_SANDBOX_WEBHOOK_SECRET: Joi.string().allow('').optional(),
         FONBNK_ENV: Joi.string().valid('sandbox').optional(),
         FONBNK_CLIENT_ID: Joi.string().allow('').optional(),
         FONBNK_CLIENT_SECRET: Joi.string().allow('').optional(),

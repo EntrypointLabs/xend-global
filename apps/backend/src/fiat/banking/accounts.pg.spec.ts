@@ -13,6 +13,7 @@ import request from 'supertest';
 import { DbService } from '../../db/db.service';
 import { ConsumerAuthGuard } from '../../auth/consumer-auth.guard';
 import * as schema from '../../db/schema';
+import { BankAccountRefused } from './account-refusal';
 import { BankingRegistry } from './banking.registry';
 import { NairaAccountsService } from './accounts.service';
 import { NairaAccountsController } from './accounts.controller';
@@ -32,6 +33,7 @@ describePg('per-user naira accounts HTTP + PostgreSQL', () => {
   let environment = 'test';
   let selected = 'paga';
   let ready = true;
+  let idempotent = false;
   const createAccount = jest.fn<
     ReturnType<BankAccountProvider['createAccount']>,
     Parameters<BankAccountProvider['createAccount']>
@@ -51,6 +53,11 @@ describePg('per-user naira accounts HTTP + PostgreSQL', () => {
           useValue: {
             accountProvisioningReady: () => ready,
             get: () => ({ createAccount }),
+            accountProvider: () => ({
+              name: selected,
+              createAccount,
+              idempotentCreate: idempotent,
+            }),
             accountReader: () => (ready ? { retrieveAccount } : null),
           },
         },
@@ -117,6 +124,7 @@ describePg('per-user naira accounts HTTP + PostgreSQL', () => {
     environment = 'test';
     selected = 'paga';
     ready = true;
+    idempotent = false;
     retrieveAccount.mockReset().mockImplementation((reference) =>
       Promise.resolve({
         provider: 'paga',
@@ -469,5 +477,122 @@ describePg('per-user naira accounts HTTP + PostgreSQL', () => {
         (await pool.query('SELECT * FROM fiat_bank_accounts')).rows,
       ),
     ).not.toContain('12345678901');
+  });
+  it('lets a refused person correct their details and ask again', async () => {
+    createAccount.mockRejectedValueOnce(
+      new BankAccountRefused('identity_mismatch'),
+    );
+    const refused = await http().post(path).send(body).expect(422);
+    expect(refused.body).toEqual({
+      code: 'ACCOUNT_IDENTITY_MISMATCH',
+      message: expect.any(String),
+    });
+    expect((await pool.query('SELECT * FROM fiat_bank_accounts')).rows).toEqual(
+      [],
+    );
+    expect((await create()).body.status).toBe('active');
+    expect(createAccount).toHaveBeenCalledTimes(2);
+  });
+  it.each([
+    ['identity_incomplete', 422, 'ACCOUNT_IDENTITY_REQUIRED'],
+    ['details_in_use', 409, 'ACCOUNT_DETAILS_IN_USE'],
+    ['verification_unavailable', 503, 'VERIFICATION_UNAVAILABLE'],
+    ['unavailable', 503, 'ACCOUNT_UNAVAILABLE'],
+    ['provider_refused', 422, 'ACCOUNT_REFUSED'],
+  ] as const)(
+    'answers a %s refusal with %i %s',
+    async (reason, status, code) => {
+      createAccount.mockRejectedValueOnce(new BankAccountRefused(reason));
+      const response = await http().post(path).send(body).expect(status);
+      expect(response.body.code).toBe(code);
+    },
+  );
+  it('asks again under the reference of the unconfirmed attempt when the provider recognises it', async () => {
+    idempotent = true;
+    createAccount.mockRejectedValueOnce(new Error('timeout'));
+    const failed = (await create()).body;
+    expect(failed.status).toBe('needs_attention');
+    expect((await create()).body).toMatchObject({
+      id: failed.id,
+      status: 'active',
+    });
+    expect(createAccount).toHaveBeenCalledTimes(2);
+    expect(createAccount.mock.calls[1][0].accountReference).toBe(
+      createAccount.mock.calls[0][0].accountReference,
+    );
+    expect((await create()).body.id).toBe(failed.id);
+    expect(createAccount).toHaveBeenCalledTimes(2);
+  });
+  it('keeps the unconfirmed reference when asking again is refused', async () => {
+    idempotent = true;
+    createAccount.mockRejectedValueOnce(new Error('timeout'));
+    const failed = (await create()).body;
+    createAccount.mockRejectedValueOnce(
+      new BankAccountRefused('identity_mismatch'),
+    );
+    await http().post(path).send(body).expect(422);
+    const rows = (await pool.query('SELECT * FROM fiat_bank_accounts')).rows;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      id: failed.id,
+      status: 'needs_attention',
+      account_reference: createAccount.mock.calls[0][0].accountReference,
+    });
+  });
+  it('tells the app whether an unconfirmed account can be asked for again', async () => {
+    expect(
+      (await http().get(path).expect(200)).body.resubmissionAvailable,
+    ).toBe(false);
+    idempotent = true;
+    expect(
+      (await http().get(path).expect(200)).body.resubmissionAvailable,
+    ).toBe(true);
+    ready = false;
+    expect(
+      (await http().get(path).expect(200)).body.resubmissionAvailable,
+    ).toBe(false);
+  });
+  it("keeps the provider's own ids on the server", async () => {
+    const implementation = createAccount.getMockImplementation()!;
+    createAccount.mockImplementation(async (input) => ({
+      ...(await implementation(input)),
+      providerAccountId: 'provider-account-1',
+      providerCustomerId: 'provider-customer-1',
+    }));
+    expect(JSON.stringify((await create()).body)).not.toContain('provider-');
+    expect(
+      JSON.stringify((await http().get(path).expect(200)).body),
+    ).not.toContain('provider-');
+    expect(
+      (await pool.query('SELECT account FROM fiat_bank_accounts')).rows[0]
+        .account,
+    ).toMatchObject({
+      providerAccountId: 'provider-account-1',
+      providerCustomerId: 'provider-customer-1',
+    });
+  });
+  it('passes the date of birth and phone number through without keeping them', async () => {
+    await http()
+      .post(path)
+      .send({ ...body, dateOfBirth: '12/04/1990' })
+      .expect(400);
+    await http()
+      .post(path)
+      .send({
+        ...body,
+        bvn: '12345678901',
+        dateOfBirth: '1990-04-12',
+        phoneNumber: '08000000001',
+      })
+      .expect(201);
+    expect(createAccount.mock.calls[0][0]).toMatchObject({
+      dateOfBirth: '1990-04-12',
+      phoneNumber: '08000000001',
+    });
+    const stored = JSON.stringify(
+      (await pool.query('SELECT * FROM fiat_bank_accounts')).rows,
+    );
+    expect(stored).not.toContain('1990-04-12');
+    expect(stored).not.toContain('08000000001');
   });
 });

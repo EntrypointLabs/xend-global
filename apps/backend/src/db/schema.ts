@@ -1866,6 +1866,54 @@ export const fiatBankTransfers = pgTable(
   ],
 );
 
+// Naira a Consumer keeps with a provider that pools every deposit in one
+// company balance. Rows are only ever added, and the balance is their sum.
+export const fiatNairaLedger = pgTable(
+  'fiat_naira_ledger',
+  {
+    id: uuid('id').primaryKey(),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => fiatBankAccounts.id),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id),
+    provider: text('provider').notNull(),
+    environment: text('environment').notNull(),
+    kind: text('kind').notNull(),
+    // Kobo, signed: money in is positive.
+    amountMinor: bigint('amount_minor', { mode: 'bigint' }).notNull(),
+    evidenceReference: text('evidence_reference').notNull(),
+    providerReference: text('provider_reference'),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    // One provider transaction moves a balance once, however often it is reported.
+    uniqueIndex('fiat_naira_ledger_evidence_key').on(
+      table.provider,
+      table.environment,
+      table.kind,
+      table.evidenceReference,
+    ),
+    index('fiat_naira_ledger_account_idx').on(
+      table.accountId,
+      table.occurredAt,
+    ),
+    check(
+      'fiat_naira_ledger_environment_check',
+      sql`${table.environment} IN ('sandbox', 'production')`,
+    ),
+    check('fiat_naira_ledger_amount_check', sql`${table.amountMinor} <> 0`),
+    check(
+      'fiat_naira_ledger_deposit_check',
+      sql`${table.kind} <> 'deposit' OR ${table.amountMinor} > 0`,
+    ),
+  ],
+);
+
 /** Transactional authorization headroom, keyed by Consumer and UTC window. */
 export const capacityCounters = pgTable(
   'capacity_counters',

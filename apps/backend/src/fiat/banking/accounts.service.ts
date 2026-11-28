@@ -8,7 +8,13 @@ import { Interval } from '@nestjs/schedule';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { DbService } from '../../db/db.service';
+import { FiatError } from '../fiat.errors';
+import {
+  BankAccountRefused,
+  type BankAccountRefusalReason,
+} from './account-refusal';
 import { BankingRegistry } from './banking.registry';
+import type { BankAccount } from './banking-provider.interface';
 import { CreateNairaAccountBody } from './accounts.types';
 import type {
   CreateNairaAccountInput,
@@ -21,7 +27,7 @@ type AccountRow = {
   account_reference: string;
   environment: 'sandbox';
   status: NairaAccountRecord['status'];
-  account: NairaAccountRecord['account'];
+  account: BankAccount | null;
   created_at: Date;
   updated_at: Date;
 };
@@ -31,10 +37,53 @@ const view = (row: AccountRow): NairaAccountRecord => ({
   environment: row.environment,
   currency: 'NGN',
   status: row.status,
-  account: row.account,
+  account: row.account && {
+    provider: row.account.provider,
+    reference: row.account.reference,
+    accountNumber: row.account.accountNumber,
+    accountName: row.account.accountName,
+    bankName: row.account.bankName,
+    currency: row.account.currency,
+    custody: row.account.custody,
+  },
   createdAt: new Date(row.created_at).toISOString(),
   updatedAt: new Date(row.updated_at).toISOString(),
 });
+const REFUSALS: Record<
+  BankAccountRefusalReason,
+  [code: string, message: string, status: number]
+> = {
+  identity_incomplete: [
+    'ACCOUNT_IDENTITY_REQUIRED',
+    'Add your BVN, date of birth and phone number to open your account.',
+    422,
+  ],
+  identity_mismatch: [
+    'ACCOUNT_IDENTITY_MISMATCH',
+    "Those details don't match your BVN record. Check your name and date of birth.",
+    422,
+  ],
+  details_in_use: [
+    'ACCOUNT_DETAILS_IN_USE',
+    'These details are already linked to another account.',
+    409,
+  ],
+  verification_unavailable: [
+    'VERIFICATION_UNAVAILABLE',
+    "We couldn't check your BVN right now. Try again in a few minutes.",
+    503,
+  ],
+  unavailable: [
+    'ACCOUNT_UNAVAILABLE',
+    "Naira accounts aren't available right now.",
+    503,
+  ],
+  provider_refused: [
+    'ACCOUNT_REFUSED',
+    "We couldn't open your account. Try again later.",
+    422,
+  ],
+};
 
 /** Actual sandbox account provisioning. Never credits money or treats an account as KYC approval. */
 @Injectable()
@@ -47,7 +96,9 @@ export class NairaAccountsService {
 
   private provider() {
     const selected = this.config.get<string>('FIAT_NGN_ACCOUNT_PROVIDER');
-    return selected === 'nomba' || selected === 'paga' ? selected : null;
+    return selected === 'nomba' || selected === 'paga' || selected === 'bitnob'
+      ? selected
+      : null;
   }
 
   private available(provider: string | null) {
@@ -80,12 +131,17 @@ export class NairaAccountsService {
         AND environment = 'sandbox' ORDER BY created_at ASC
     `);
     const provider = this.provider();
+    const available = this.available(provider);
     return {
       provider,
       environment: 'sandbox' as const,
-      available: this.available(provider),
+      available,
       reconciliationAvailable:
-        this.available(provider) && !!this.registry.accountReader(provider!),
+        available && !!this.registry.accountReader(provider!),
+      // An unconfirmed account can be asked for again with the same details.
+      resubmissionAvailable:
+        available &&
+        this.registry.accountProvider(provider!).idempotentCreate === true,
       accounts: (result.rows as AccountRow[]).map(view),
     };
   }
@@ -151,9 +207,11 @@ export class NairaAccountsService {
       throw new ServiceUnavailableException(
         'Credentialed sandbox banking provider is not configured.',
       );
-    const id = randomUUID();
+    const adapter = this.registry.accountProvider(provider);
+    let id: string = randomUUID();
     // Paga requires 12–30 characters. Stable values are retained for operator requery.
-    const accountReference = `xna${randomBytes(10).toString('hex')}`;
+    let accountReference = `xna${randomBytes(10).toString('hex')}`;
+    let firstAttempt = true;
     const claim = await this.db.client.execute(sql`
       INSERT INTO fiat_bank_accounts
         (id, owner_id, provider, environment, status, account_reference)
@@ -161,14 +219,30 @@ export class NairaAccountsService {
       ON CONFLICT (owner_id, provider, environment) DO NOTHING RETURNING *
     `);
     if (!claim.rows.length) {
-      const existing = await this.list(ownerId);
-      return existing.accounts.find(
-        (account) => account.provider === provider,
-      )!;
+      // Only a provider that recognises its own reference may be asked again,
+      // and only under the reference the unconfirmed attempt used.
+      const repeat = adapter.idempotentCreate
+        ? await this.db.client.execute(sql`
+            UPDATE fiat_bank_accounts SET status = 'creating', updated_at = now()
+            WHERE owner_id = ${ownerId} AND provider = ${provider}
+              AND environment = 'sandbox' AND status = 'needs_attention'
+            RETURNING *
+          `)
+        : null;
+      const unconfirmed = repeat?.rows[0] as AccountRow | undefined;
+      if (!unconfirmed) {
+        const existing = await this.list(ownerId);
+        return existing.accounts.find(
+          (account) => account.provider === provider,
+        )!;
+      }
+      id = unconfirmed.id;
+      accountReference = unconfirmed.account_reference;
+      firstAttempt = false;
     }
 
     try {
-      const account = await this.registry.get(provider).createAccount({
+      const account = await adapter.createAccount({
         ...input,
         reference: id,
         accountReference,
@@ -188,9 +262,21 @@ export class NairaAccountsService {
         WHERE id = ${id} AND owner_id = ${ownerId} RETURNING *
       `);
       return view(saved.rows[0] as AccountRow);
-    } catch {
+    } catch (error) {
+      if (error instanceof BankAccountRefused) {
+        // A refusal proves nothing was opened by this attempt. An earlier
+        // unconfirmed one may still have been, so its reference is kept.
+        await this.db.client.execute(
+          firstAttempt
+            ? sql`DELETE FROM fiat_bank_accounts
+                WHERE id = ${id} AND owner_id = ${ownerId} AND account IS NULL`
+            : sql`UPDATE fiat_bank_accounts SET status = 'needs_attention', updated_at = now()
+                WHERE id = ${id} AND owner_id = ${ownerId} AND status = 'creating'`,
+        );
+        throw new FiatError(...REFUSALS[error.reason]);
+      }
       // Do not store provider error payloads: they can contain identity data.
-      // Even rejected submissions need deliberate reconciliation before retry.
+      // An unconfirmed submission needs deliberate reconciliation before retry.
       const failed = await this.db.client.execute(sql`
         UPDATE fiat_bank_accounts SET status = 'needs_attention', updated_at = now()
         WHERE id = ${id} AND owner_id = ${ownerId} RETURNING *

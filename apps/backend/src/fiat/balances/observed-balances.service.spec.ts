@@ -7,6 +7,7 @@ import type {
   TokenBalance,
 } from '../../solana/solana-rpc.interface';
 import type { BankingRegistry } from '../banking/banking.registry';
+import type { BitnobDepositsService } from '../banking/bitnob-deposits.service';
 import { ObservedBalancesService } from './observed-balances.service';
 
 const mint = '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU';
@@ -55,14 +56,21 @@ function setup(configValues: Record<string, string | undefined> = {}) {
   const getTokenBalances = jest
     .fn<Promise<TokenBalance[]>, [string]>()
     .mockResolvedValue([{ mint, amountRaw: 100000000n, decimals: 6 }]);
+  const nairaStatement = jest.fn().mockResolvedValue({
+    available: true,
+    balanceMinor: '5250000',
+    entries: [],
+  });
   const service = new ObservedBalancesService(
     { client: { execute } } as unknown as DbService,
     config,
     { balanceReader, usdValuationReader } as unknown as BankingRegistry,
     { getTokenBalances } as unknown as SolanaRpc,
+    { nairaStatement } as unknown as BitnobDepositsService,
   );
   return {
     service,
+    nairaStatement,
     state,
     queries,
     getBalance,
@@ -341,5 +349,51 @@ describe('observed balance indicative valuation', () => {
       result.holdings.every((holding) => holding.status === 'available'),
     ).toBe(true);
     expect(JSON.stringify(result)).not.toContain('private-provider-error');
+  });
+
+  describe('naira kept with Bitnob', () => {
+    it('reports the ledger balance, since Bitnob has no balance per Consumer', async () => {
+      const test = setup({ FIAT_NGN_ACCOUNT_PROVIDER: 'bitnob' });
+      const result = await test.service.get('owner');
+      expect(result.holdings[0]).toMatchObject({
+        currency: 'NGN',
+        decimals: 2,
+        status: 'available',
+        amountMinor: '5250000',
+        reason: null,
+      });
+      expect(test.nairaStatement).toHaveBeenCalledWith('owner');
+      expect(test.balanceReader).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        { available: false, balanceMinor: null },
+        'BANK_PROVIDER_NOT_CONFIGURED',
+      ],
+      [{ available: true, balanceMinor: null }, 'BANK_ACCOUNT_UNAVAILABLE'],
+    ])('explains a missing balance: %j', async (statement, reason) => {
+      const test = setup({ FIAT_NGN_ACCOUNT_PROVIDER: 'bitnob' });
+      test.nairaStatement.mockResolvedValue({ ...statement, entries: [] });
+      const [naira, usdc] = (await test.service.get('owner')).holdings;
+      expect(naira).toMatchObject({
+        status: 'unavailable',
+        amountMinor: null,
+        reason,
+      });
+      expect(usdc.status).toBe('available');
+    });
+
+    it('keeps the USDC holding when the ledger cannot be read', async () => {
+      const test = setup({ FIAT_NGN_ACCOUNT_PROVIDER: 'bitnob' });
+      test.nairaStatement.mockRejectedValue(new Error('private-ledger-error'));
+      const result = await test.service.get('owner');
+      expect(result.holdings[0]).toMatchObject({
+        status: 'unavailable',
+        reason: 'BANK_BALANCE_UNAVAILABLE',
+      });
+      expect(result.holdings[1].status).toBe('available');
+      expect(JSON.stringify(result)).not.toContain('private-ledger-error');
+    });
   });
 });

@@ -13,6 +13,9 @@ export interface BankAccount {
   bankName: string;
   currency: 'NGN';
   custody: 'pooled' | 'individual';
+  /** The provider's own id, for providers whose deposits name it instead of our reference. */
+  providerAccountId?: string;
+  providerCustomerId?: string;
 }
 export interface BankRecipient {
   bankCode: string;
@@ -31,6 +34,11 @@ export interface BankOperation {
 }
 export interface BankAccountProvider {
   readonly name: string;
+  /**
+   * True when repeating createAccount with the same accountReference returns
+   * the account already opened, so an uncertain attempt can be sent again.
+   */
+  readonly idempotentCreate?: boolean;
   createAccount(input: {
     reference: string;
     accountReference: string;
@@ -38,6 +46,9 @@ export interface BankAccountProvider {
     lastName: string;
     email: string;
     bvn?: string;
+    /** YYYY-MM-DD */
+    dateOfBirth?: string;
+    phoneNumber?: string;
   }): Promise<BankAccount>;
 }
 /** Authenticated read by the stable reference assigned before account creation. */
