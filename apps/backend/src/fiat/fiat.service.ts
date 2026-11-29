@@ -68,7 +68,7 @@ export class FiatService {
     userId: string,
     direction: FiatDirection,
     quote: Pick<FiatQuote, 'debit' | 'credit'>,
-    customerId: string | null,
+    verifiedAs: string | null,
   ): Promise<LimitCheck> {
     const since = Date.now() - LIMIT_WINDOW_MS;
     const recent = await this.store.since(userId, new Date(since));
@@ -76,20 +76,20 @@ export class FiatService {
       amountMinor: nairaMinorOf(quote),
       usedMinor: usedNairaMinor(recent, since, direction),
       limitMinor: this.limitMinor(),
-      verified: customerId !== null,
+      verified: verifiedAs !== null,
     });
   }
 
   /** The Consumer's allowance before verification, for the amount screens. */
   async limits(userId: string) {
-    const customerId =
-      (await this.verification?.verifiedCustomerId(userId)) ?? null;
+    const verifiedAs =
+      (await this.verification?.verifiedExternalUserId(userId)) ?? null;
     const since = Date.now() - LIMIT_WINDOW_MS;
     const recent = await this.store.since(userId, new Date(since));
     const receive = usedNairaMinor(recent, since, 'receive');
     const send = usedNairaMinor(recent, since, 'send');
     return {
-      verified: customerId !== null,
+      verified: verifiedAs !== null,
       limitMinor: this.limitMinor().toString(),
       used: { receive: receive.toString(), send: send.toString() },
       // Builds that predate the split read one figure for both screens. The
@@ -154,7 +154,7 @@ export class FiatService {
             userId,
             route.direction,
             quote,
-            (await this.verification?.verifiedCustomerId(userId)) ?? null,
+            (await this.verification?.verifiedExternalUserId(userId)) ?? null,
           );
     const result: FiatQuote = {
       ...quote,
@@ -348,15 +348,15 @@ export class FiatService {
         'Your Account is still being set up.',
         409,
       );
-    const customerId = simulation
+    const externalUserId = simulation
       ? null
-      : ((await this.verification?.verifiedCustomerId(userId)) ?? null);
+      : ((await this.verification?.verifiedExternalUserId(userId)) ?? null);
     if (!simulation) {
       const check = await this.limitCheck(
         userId,
         route.direction,
         quote,
-        customerId,
+        externalUserId,
       );
       if (check.verificationRequired)
         throw new FiatError(
@@ -426,7 +426,7 @@ export class FiatService {
           quote,
           fields: input.fields,
           destinationAddress: vault ?? '',
-          ...(customerId ? { customerId } : {}),
+          ...(externalUserId ? { externalUserId } : {}),
           ...(this.webhookUrl(route.provider, row.order.id)
             ? { webhookUrl: this.webhookUrl(route.provider, row.order.id) }
             : {}),

@@ -138,7 +138,7 @@ export class PajFiatProvider implements FiatProvider {
         fiatAmount: naira,
         recipient: input.destinationAddress,
         webhookURL: input.webhookUrl,
-        customerId: input.customerId,
+        externalUserId: input.externalUserId,
       }),
     );
     const accountNumber = placed.accountNumber?.trim() ?? '';

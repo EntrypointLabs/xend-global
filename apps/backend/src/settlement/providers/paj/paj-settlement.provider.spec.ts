@@ -301,7 +301,10 @@ describe('PajSettlementProvider', () => {
       ['an on-ramp update', { ...delivery, transactionType: 'ON_RAMP' }],
       ['an order still waiting for funds', { ...delivery, status: 'INIT' }],
       ['a delivery with no signature', { ...delivery, signature: undefined }],
-      ['a KYC event', { event: 'kyc.status_changed', customerId: 'cus_1' }],
+      [
+        'a KYC event',
+        { event: 'kyc.status_changed', externalUserId: 'prydd_abc' },
+      ],
     ])('ignores %s', (_label, payload) => {
       expect(provider.parseWebhookEvent(payload)).toBeNull();
     });
