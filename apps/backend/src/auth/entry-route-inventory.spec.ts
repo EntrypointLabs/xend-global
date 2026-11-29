@@ -120,6 +120,9 @@ const CLOSED_TO_ENTRY: readonly string[] = [
   // Writes with nothing urgent about them, so they wait for the passkey.
   'POST /feedback',
   'POST /account/name',
+  // Reading mints the code on first use, and claiming one is a write too.
+  'GET /referrals/me',
+  'POST /referrals/claim',
   // Where notices go and whether they are wanted.
   'POST /notifications/devices',
   'DELETE /notifications/devices',
@@ -240,6 +243,8 @@ const CLOSED_TO_ENTRY: readonly string[] = [
   'GET /v1/merchant-logos/:id',
   'GET /features',
   'GET /fx/display-rates',
+  // The public leaderboard the website renders; it names nobody.
+  'GET /referrals/leaderboard',
   'GET /metrics',
   'GET /v1/webhook_endpoints',
   'POST /v1/webhook_endpoints',

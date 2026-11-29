@@ -29,6 +29,7 @@ import { FxModule } from './fx/fx.module';
 import { FiatModule } from './fiat/fiat.module';
 import { SupportModule } from './support/support.module';
 import { FeedbackModule } from './feedback/feedback.module';
+import { ReferralModule } from './referral/referral.module';
 import { MerchantModule } from './merchant/merchant.module';
 import { CheckoutModule } from './checkout/checkout.module';
 import { WebhookModule } from './webhook/webhook.module';
@@ -85,6 +86,7 @@ const testDashboardEnabled = process.env.NODE_ENV !== 'production';
     FiatModule,
     SupportModule,
     FeedbackModule,
+    ReferralModule,
     MerchantModule,
     CheckoutModule,
     WebhookModule,

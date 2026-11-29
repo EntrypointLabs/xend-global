@@ -83,6 +83,11 @@ import {
   type SupportRequestInput,
   type SupportRequestResponse,
 } from "@/utils/support";
+import {
+  ClaimReferralResponseSchema,
+  MyReferralsSchema,
+  type MyReferrals,
+} from "@/utils/referrals";
 
 /**
  * /auth/exchange request + response. Mirrors `ExchangeRequestSchema` and
@@ -2002,6 +2007,39 @@ class BackendClient {
       auth: true,
     });
     FeedbackResponseSchema.parse(raw);
+  }
+
+  /** GET /referrals/me: the Consumer's code to share and who it brought. */
+  async getMyReferrals(): Promise<MyReferrals> {
+    if (SEED_DEMO) {
+      return {
+        code: "PRYDD42",
+        link: "https://prydd.co/download?ref=PRYDD42",
+        referrals: 3,
+        referred: false,
+        canClaim: true,
+      };
+    }
+    const raw = await this.request<unknown>("/referrals/me", { auth: true });
+    return MyReferralsSchema.parse(raw);
+  }
+
+  /**
+   * POST /referrals/claim: says who brought this Consumer. Refused with
+   * REFERRAL_CODE_NOT_FOUND, REFERRAL_SELF, REFERRAL_ALREADY_CLAIMED or
+   * REFERRAL_WINDOW_CLOSED, each with a message fit to show as is.
+   */
+  async claimReferral(code: string): Promise<void> {
+    if (SEED_DEMO) {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      return;
+    }
+    const raw = await this.request<unknown>("/referrals/claim", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+      auth: true,
+    });
+    ClaimReferralResponseSchema.parse(raw);
   }
 
   /** POST /transfers/prepare — backend builds an unsigned v0 transaction

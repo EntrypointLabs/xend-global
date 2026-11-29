@@ -505,6 +505,13 @@
       "when": 1795652310458,
       "tag": "0071_earn_asset_mint",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1795959024390,
+      "tag": "0072_referrals",
+      "breakpoints": true
     }
   ]
 }

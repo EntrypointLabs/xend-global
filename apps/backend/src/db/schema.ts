@@ -2022,3 +2022,55 @@ export const earnPositionSnapshots = pgTable(
     }),
   ],
 );
+
+/**
+ * referral_codes: the one code a Consumer shares to bring someone to Prydd.
+ *
+ * Minted the first time they look at it rather than at sign-up, so Accounts
+ * that predate referrals get one without a backfill, and sign-up stays the
+ * same path it was.
+ */
+export const referralCodes = pgTable(
+  'referral_codes',
+  {
+    userId: text('user_id')
+      .primaryKey()
+      .references(() => users.id),
+    code: text('code').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [uniqueIndex('referral_codes_code_key').on(table.code)],
+);
+
+/**
+ * referrals: who brought whom.
+ *
+ * Keyed by the referred Consumer, because each person is brought by at most
+ * one other, and a retried claim must land on the row already there instead
+ * of counting twice.
+ */
+export const referrals = pgTable(
+  'referrals',
+  {
+    refereeUserId: text('referee_user_id')
+      .primaryKey()
+      .references(() => users.id),
+    referrerUserId: text('referrer_user_id')
+      .notNull()
+      .references(() => users.id),
+    /** The code as it was claimed, kept for support even if codes change. */
+    code: text('code').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index('referrals_referrer_idx').on(table.referrerUserId),
+    check(
+      'referrals_not_self_check',
+      sql`${table.refereeUserId} <> ${table.referrerUserId}`,
+    ),
+  ],
+);

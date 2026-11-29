@@ -167,6 +167,11 @@ export default function SettingsScreen() {
           onPress: () => router.push("/settings/support" as never),
         },
         {
+          label: "Invite friends",
+          icon: <Ionicons name="gift-outline" size={20} color={S.colors.ink} />,
+          onPress: () => router.push("/settings/invite" as never),
+        },
+        {
           label: "Share your feedback",
           icon: require("@/assets/icons/feedback.png"),
           onPress: () => router.push("/settings/feedback" as never),
