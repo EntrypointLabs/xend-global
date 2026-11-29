@@ -43,6 +43,11 @@ export class ReferralService {
   constructor(
     @Inject(REFERRAL_STORE) private readonly store: ReferralStore,
     private readonly mintCode: () => string = generateReferralCode,
+    /** Active Prydd Names by Consumer; only these appear by name. */
+    private readonly namesOf: (
+      userIds: string[],
+    ) => Promise<Map<string, string>> = () =>
+      Promise.resolve(new Map<string, string>()),
   ) {}
 
   async mine(userId: string, now = new Date()): Promise<MyReferrals> {
@@ -109,13 +114,16 @@ export class ReferralService {
 
   async leaderboard(limit: number, now = new Date()): Promise<Leaderboard> {
     const rows = await this.store.leaderboard(limit);
+    const names = await this.namesOf(rows.map((row) => row.referrerUserId));
     let rank = 0;
     let previous: number | null = null;
     const entries = rows.map((row, index) => {
       // Equal counts share a rank: 1, 2, 2, 4.
       if (row.referrals !== previous) rank = index + 1;
       previous = row.referrals;
-      return { rank, code: row.code, referrals: row.referrals };
+      // Nobody is shown by anything they did not choose to make public.
+      const name = names.get(row.referrerUserId) ?? null;
+      return { rank, name, referrals: row.referrals };
     });
     return { entries, generatedAt: now.toISOString() };
   }

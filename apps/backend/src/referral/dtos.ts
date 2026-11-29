@@ -34,7 +34,8 @@ export interface ClaimReferralResponse {
 
 export interface LeaderboardEntry {
   rank: number;
-  code: string;
+  /** Their Prydd Name, or null for anyone who has not chosen one. */
+  name: string | null;
   referrals: number;
 }
 

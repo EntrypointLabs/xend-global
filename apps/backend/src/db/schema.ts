@@ -2074,3 +2074,58 @@ export const referrals = pgTable(
     ),
   ],
 );
+
+/**
+ * prydd_names: the public name a Consumer chose, e.g. `tolu`.
+ *
+ * The name is also `tolu.prydd.sol` on Solana, owned by the Consumer's vault,
+ * and `tolu.prydd.co` on the web. The chain is the source of truth for where
+ * a name points; this table is who asked for which name, so a name can be
+ * held back, released when its Account closes, and refused twice.
+ *
+ * Rows are never deleted. A released name keeps its row with `released_at`,
+ * which is what holds it back from someone else for a while.
+ */
+export const pryddNames = pgTable(
+  'prydd_names',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => createId()),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    /** Lowercase label only: `tolu`, not `tolu.prydd.sol`. */
+    name: text('name').notNull(),
+    /** The vault the name was pointed at when it was claimed. */
+    ownerAddress: text('owner_address').notNull(),
+    /**
+     * `claiming` while the transaction is in flight, `active` once it landed,
+     * `released` once the name is off-chain again.
+     */
+    status: text('status').notNull(),
+    claimSignature: text('claim_signature'),
+    releaseSignature: text('release_signature'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    releasedAt: timestamp('released_at', { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex('prydd_names_live_name_key')
+      .on(table.name)
+      .where(sql`${table.status} <> 'released'`),
+    uniqueIndex('prydd_names_live_user_key')
+      .on(table.userId)
+      .where(sql`${table.status} <> 'released'`),
+    index('prydd_names_released_idx').on(table.name, table.releasedAt),
+    check(
+      'prydd_names_status_check',
+      sql`${table.status} IN ('claiming', 'active', 'released')`,
+    ),
+    check(
+      'prydd_names_released_at_check',
+      sql`(${table.status} = 'released') = (${table.releasedAt} IS NOT NULL)`,
+    ),
+  ],
+);

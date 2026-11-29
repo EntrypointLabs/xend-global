@@ -95,8 +95,12 @@ The canonical destination of a **Spend** — a Solana public key. The thing that
 _Avoid_: pubkey, wallet address, account address
 
 **SNS Name**:
-A `*.sol` name (Solana Name Service) the **Consumer** can type or scan to specify a **Spend** destination. Resolves to an **Address** at Spend time. An input convenience, not a stored identity.
+A `*.sol` name (Solana Name Service) the **Consumer** can type or scan to specify a **Spend** destination. Resolves to an **Address** at Spend time. An input convenience, not a stored identity. A **Prydd Name** is one kind of **SNS Name**.
 _Avoid_: domain, handle, username, ENS
+
+**Prydd Name**:
+The public name a **Consumer** chooses, opt-in, e.g. `tolu`. It is two things at once: `tolu.prydd.sol`, an **SNS Name** owned by their **Account**'s vault so that any wallet resolves it to their **Address**, and `tolu.prydd.co`, a public card showing that **Address**. One per **Account**. Choosing one makes the **Address**, and with it the **Balance** and payments on Solana, public, and the app says so before it is made. Prydd owns `prydd.sol` and can take a name back. It is how a **Consumer** appears by name on the referral leaderboard; without one they appear anonymously. See ADR 0043.
+_Avoid_: username, handle, display name, tag
 
 **Contact**:
 A saved **Address** plus a label, in the **Consumer**'s address book. Not a social connection; not a directory entry; not a stored input form — purely a personal shortcut for frequent destinations.

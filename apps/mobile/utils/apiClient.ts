@@ -88,6 +88,13 @@ import {
   MyReferralsSchema,
   type MyReferrals,
 } from "@/utils/referrals";
+import {
+  MyNameSchema,
+  NameAvailabilitySchema,
+  PryddNameSchema,
+  type NameAvailability,
+  type PryddName,
+} from "@/utils/names";
 
 /**
  * /auth/exchange request + response. Mirrors `ExchangeRequestSchema` and
@@ -2040,6 +2047,52 @@ class BackendClient {
       auth: true,
     });
     ClaimReferralResponseSchema.parse(raw);
+  }
+
+  /** GET /names/me: the Consumer's public name, or null. */
+  async getMyName(): Promise<PryddName | null> {
+    if (SEED_DEMO) return null;
+    const raw = await this.request<unknown>("/names/me", { auth: true });
+    return MyNameSchema.parse(raw).name;
+  }
+
+  /** GET /names/availability: whether `name` can be claimed, and if not why. */
+  async checkNameAvailability(name: string): Promise<NameAvailability> {
+    if (SEED_DEMO) return { name, available: true };
+    const raw = await this.request<unknown>(
+      `/names/availability?name=${encodeURIComponent(name)}`,
+      { auth: true }
+    );
+    return NameAvailabilitySchema.parse(raw);
+  }
+
+  /**
+   * POST /names: creates `<name>.prydd.sol` pointing at the Account. Refused
+   * with NAME_INVALID, NAME_TAKEN, NAME_ALREADY_HELD, NAME_NEEDS_ACCOUNT,
+   * NAMES_UNAVAILABLE or NAME_CHAIN_FAILED, each with a message fit to show.
+   */
+  async claimName(name: string): Promise<PryddName> {
+    if (SEED_DEMO) {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      return {
+        name,
+        solName: `${name}.prydd.sol`,
+        url: `https://${name}.prydd.co`,
+        address: "DemoVau1t1111111111111111111111111111111111",
+      };
+    }
+    const raw = await this.request<unknown>("/names", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+      auth: true,
+    });
+    return PryddNameSchema.parse(raw);
+  }
+
+  /** DELETE /names/me: takes the name off-chain. */
+  async releaseName(): Promise<void> {
+    if (SEED_DEMO) return;
+    await this.request<unknown>("/names/me", { method: "DELETE", auth: true });
   }
 
   /** POST /transfers/prepare — backend builds an unsigned v0 transaction

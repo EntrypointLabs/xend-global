@@ -23,6 +23,7 @@ describePg('Referrals, on PostgreSQL', () => {
   let db: DbService;
   let service: ReferralService;
   let nextConsumer = 0;
+  const names = new Map<string, string>();
 
   beforeAll(async () => {
     admin = new Pool({ connectionString: DATABASE_URL });
@@ -49,7 +50,16 @@ describePg('Referrals, on PostgreSQL', () => {
       get: () => undefined,
     } as unknown as ConfigService);
     await db.onModuleInit();
-    service = new ReferralService(new DrizzleReferralStore(db));
+    service = new ReferralService(
+      new DrizzleReferralStore(db),
+      undefined,
+      (ids) =>
+        Promise.resolve(
+          new Map(
+            ids.flatMap((id) => (names.has(id) ? [[id, names.get(id)!]] : [])),
+          ),
+        ),
+    );
   }, 60_000);
 
   afterAll(async () => {
@@ -87,6 +97,8 @@ describePg('Referrals, on PostgreSQL', () => {
     const bo = await consumer();
     const adaCode = (await service.mine(ada)).code;
     const boCode = (await service.mine(bo)).code;
+    names.set(ada, `ada-${ada}`);
+    names.set(bo, `bo-${bo}`);
 
     const friends = await Promise.all([1, 2, 3].map(() => consumer()));
     for (const friend of friends) await service.claim(friend, adaCode);
@@ -101,11 +113,11 @@ describePg('Referrals, on PostgreSQL', () => {
 
     const board = await service.leaderboard(50);
     const ours = board.entries.filter((e) =>
-      [adaCode, boCode].includes(e.code),
+      [names.get(ada), names.get(bo)].includes(e.name ?? undefined),
     );
-    expect(ours.map((e) => [e.code, e.referrals])).toEqual([
-      [adaCode, 2],
-      [boCode, 1],
+    expect(ours.map((e) => [e.name, e.referrals])).toEqual([
+      [names.get(ada), 2],
+      [names.get(bo), 1],
     ]);
   });
 
@@ -124,9 +136,7 @@ describePg('Referrals, on PostgreSQL', () => {
     const rejected = results.filter((r) => r.status === 'rejected');
     expect(fulfilled).toHaveLength(1);
     expect(rejected).toHaveLength(1);
-    expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(
-      ReferralAlreadyClaimedError,
-    );
+    expect(rejected[0].reason).toBeInstanceOf(ReferralAlreadyClaimedError);
     const counts = [
       (await service.mine(ada)).referrals,
       (await service.mine(bo)).referrals,

@@ -80,12 +80,11 @@ class MemoryStore implements ReferralStore {
     const counts = new Map<string, number>();
     for (const r of this.referrals) {
       if (this.accounts.get(r.refereeUserId)?.closed) continue;
-      const code = this.codes.get(r.referrerUserId)!;
-      counts.set(code, (counts.get(code) ?? 0) + 1);
+      counts.set(r.referrerUserId, (counts.get(r.referrerUserId) ?? 0) + 1);
     }
     return Promise.resolve(
       [...counts.entries()]
-        .map(([code, referrals]) => ({ code, referrals }))
+        .map(([referrerUserId, referrals]) => ({ referrerUserId, referrals }))
         .sort((a, b) => b.referrals - a.referrals)
         .slice(0, limit),
     );
@@ -96,12 +95,23 @@ describe('ReferralService', () => {
   let store: MemoryStore;
   let service: ReferralService;
   let minted: string[];
+  let names: Map<string, string>;
 
   beforeEach(() => {
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
     store = new MemoryStore();
     minted = ['AAAAAAA', 'BBBBBBB', 'CCCCCCC', 'DDDDDDD'];
-    service = new ReferralService(store, () => minted.shift()!);
+    names = new Map();
+    service = new ReferralService(
+      store,
+      () => minted.shift()!,
+      (ids) =>
+        Promise.resolve(
+          new Map(
+            ids.flatMap((id) => (names.has(id) ? [[id, names.get(id)!]] : [])),
+          ),
+        ),
+    );
     store.accounts.set('ada', { createdAt: T0 });
     store.accounts.set('bo', { createdAt: T0 });
     store.accounts.set('cy', { createdAt: T0 });
@@ -228,7 +238,8 @@ describe('ReferralService', () => {
   });
 
   describe('leaderboard', () => {
-    it('ranks codes by referrals and shares a rank on a tie', async () => {
+    it('ranks by referrals, shares a rank on a tie, and names only those who chose a name', async () => {
+      names.set('ada', 'ada');
       for (const id of ['d', 'e', 'f', 'g', 'h']) {
         store.accounts.set(id, { createdAt: T0 });
       }
@@ -245,9 +256,9 @@ describe('ReferralService', () => {
       expect(board).toEqual({
         generatedAt: T0.toISOString(),
         entries: [
-          { rank: 1, code: ada, referrals: 3 },
-          { rank: 2, code: bo, referrals: 1 },
-          { rank: 2, code: cy, referrals: 1 },
+          { rank: 1, name: 'ada', referrals: 3 },
+          { rank: 2, name: null, referrals: 1 },
+          { rank: 2, name: null, referrals: 1 },
         ],
       });
     });

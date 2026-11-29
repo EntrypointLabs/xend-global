@@ -311,6 +311,19 @@ export const USDC_MINT_BY_CLUSTER = {
             otherwise: Joi.optional().allow(''),
           },
         ),
+        // Prydd Names (<name>.prydd.sol / <name>.prydd.co). The parent domain
+        // label, owned by the names authority on SOLANA_CLUSTER.
+        PRYDD_NAMES_PARENT: Joi.string()
+          .pattern(/^[a-z0-9-]+$/)
+          .default('prydd'),
+        // base58 Ed25519 secret of the parent domain's owner. Signs and pays
+        // for every claim and release. Blank switches claims off; lookups
+        // still work. Same custody order as SETTLEMENT_AUTHORITY_SECRET_KEY.
+        PRYDD_NAMES_AUTHORITY_SECRET_KEY: Joi.string().optional().allow(''),
+        // RPC for names reads and writes; defaults to SOLANA_PUBLIC_RPC_URL.
+        PRYDD_NAMES_RPC_URL: Joi.string().uri().optional().allow(''),
+        // Where a name's public card lives: https://<name>.<host>.
+        PRYDD_NAMES_WEB_HOST: Joi.string().default('prydd.co'),
         // Fee-payer relayer deployable (internal network only). Optional:
         // nothing on the payment path calls it since settlement moved to the
         // Spend path (ADR 0026), so its client tolerates absent config and

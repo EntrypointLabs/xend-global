@@ -167,6 +167,11 @@ export default function SettingsScreen() {
           onPress: () => router.push("/settings/support" as never),
         },
         {
+          label: "Your Prydd name",
+          icon: <Ionicons name="at-outline" size={20} color={S.colors.ink} />,
+          onPress: () => router.push("/settings/name" as never),
+        },
+        {
           label: "Invite friends",
           icon: <Ionicons name="gift-outline" size={20} color={S.colors.ink} />,
           onPress: () => router.push("/settings/invite" as never),

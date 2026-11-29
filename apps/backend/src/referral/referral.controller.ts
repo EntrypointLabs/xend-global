@@ -67,8 +67,8 @@ export class ReferralController {
   }
 
   /**
-   * Unauthenticated: the website renders it. It names nobody, only the codes
-   * people already share in public, and how many each brought.
+   * Unauthenticated: the website renders it. It names only people who chose
+   * a public Prydd Name; everyone else is a rank and a count.
    */
   @Get('leaderboard')
   @Header('Cache-Control', 'public, max-age=60')

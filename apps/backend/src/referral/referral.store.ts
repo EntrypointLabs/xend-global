@@ -14,7 +14,7 @@ export interface NewReferral {
 }
 
 export interface LeaderboardRow {
-  code: string;
+  referrerUserId: string;
   referrals: number;
 }
 
@@ -132,16 +132,15 @@ export class DrizzleReferralStore implements ReferralStore {
     const referred = count(referrals.refereeUserId);
     const firstReferral = min(referrals.createdAt);
     const rows = await this.db.client
-      .select({ code: referralCodes.code, referrals: referred })
+      .select({
+        referrerUserId: referrals.referrerUserId,
+        referrals: referred,
+      })
       .from(referrals)
       .innerJoin(users, eq(users.id, referrals.refereeUserId))
       .innerJoin(referrer, eq(referrer.id, referrals.referrerUserId))
-      .innerJoin(
-        referralCodes,
-        eq(referralCodes.userId, referrals.referrerUserId),
-      )
       .where(and(isNull(users.deletedAt), isNull(referrer.deletedAt)))
-      .groupBy(referralCodes.code)
+      .groupBy(referrals.referrerUserId)
       .orderBy(desc(referred), firstReferral)
       .limit(limit);
     return rows;
