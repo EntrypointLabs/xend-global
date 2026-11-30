@@ -7,7 +7,7 @@
 
 ## Context and Problem Statement
 
-Consumers want a public name to be paid at and to appear by on the referral leaderboard. The product owner chose one name per Account, opt-in, given as two things: `tolu.prydd.sol`, which any Solana wallet resolves to the Consumer's Account, and `tolu.prydd.co`, a public card for it. The glossary called an **SNS Name** "an input convenience, not a stored identity" and steered away from usernames, so this adds a new concept, the **Prydd Name**.
+Consumers want a public name to be paid at and to appear by on the referral leaderboard. The product owner chose one name per Account, opt-in, given as two things: `tolu.prydd.sns`, which any Solana wallet resolves to the Consumer's Account, and `tolu.prydd.co`, a public card for it. The glossary called an **SNS Name** "an input convenience, not a stored identity" and steered away from usernames, so this adds a new concept, the **Prydd Name**.
 
 The name has to resolve everywhere without Prydd in the path, and Prydd has to be able to take it back from an impersonator or a closed Account.
 
@@ -16,12 +16,12 @@ The name has to resolve everywhere without Prydd in the path, and Prydd has to b
 - Phantom, Solflare and Prydd's own Send already resolve SNS names by the name account's owner, with no record reading needed.
 - Prydd must keep the power to take a name back without the Consumer's signature.
 - Every on-chain byte is rent Prydd pays.
-- The card on `tolu.prydd.co` must show exactly where a Send to `tolu.prydd.sol` lands.
+- The card on `tolu.prydd.co` must show exactly where a Send to `tolu.prydd.sns` lands.
 - The address, and through it the Balance and payment history, becomes public. That is the Consumer's choice to make, knowingly.
 
 ## Considered Options
 
-1. **The vault owns the subdomain.** Prydd, as `prydd.sol`'s owner, creates `tolu.prydd.sol` and transfers it to the vault in one transaction.
+1. **The vault owns the subdomain.** Prydd, as `prydd.sns`'s owner, creates `tolu.prydd.sns` and transfers it to the vault in one transaction.
 2. **Prydd owns the subdomain and sets a SOL record** pointing at the vault.
 3. **Off-chain names only**, in Prydd's database, served at `tolu.prydd.co`.
 
@@ -38,10 +38,11 @@ Chosen option: **"The vault owns the subdomain"**, because it resolves natively 
 
 ### Consequences
 
-- ✅ **Good:** `tolu.prydd.sol` works in every Solana wallet and in Prydd's Send with no new resolver.
+- ✅ **Good:** `tolu.prydd.sns` works in Prydd's Send with no new resolver, and in every wallet that has added `.sns`.
+- ⚠️ **Bad:** SNS renamed this registry from `.sol` to `.sns` in August 2026 and wallets are adding `.sns` one by one, so for a while some wallets will not resolve a Prydd Name. New `.sol` names now live on a different program and cannot have subdomains, so they are not an option.
 - ✅ **Good:** The card can never disagree with what a wallet resolves.
 - ✅ **Good:** Prydd can take back any name with one signature.
-- ⚠️ **Bad:** A server-held key (`PRYDD_NAMES_AUTHORITY_SECRET_KEY`) owns `prydd.sol` and pays for every claim. Losing it loses control of every name. It needs the same custody as the settlement authority.
+- ⚠️ **Bad:** A server-held key (`PRYDD_NAMES_AUTHORITY_SECRET_KEY`) owns `prydd.sns` and pays for every claim. Losing it loses control of every name. It needs the same custody as the settlement authority.
 - ⚠️ **Bad:** A Consumer's address is public once they choose a name, and so is everything on-chain behind it.
 - ⚠️ **Bad:** The vault owns the name, so in principle the Account could transfer it elsewhere. Prydd's Account policies do not expose that, and Prydd can take it back.
 

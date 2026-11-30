@@ -311,7 +311,7 @@ export const USDC_MINT_BY_CLUSTER = {
             otherwise: Joi.optional().allow(''),
           },
         ),
-        // Prydd Names (<name>.prydd.sol / <name>.prydd.co). The parent domain
+        // Prydd Names (<name>.prydd.sns / <name>.prydd.co). The parent domain
         // label, owned by the names authority on SOLANA_CLUSTER.
         PRYDD_NAMES_PARENT: Joi.string()
           .pattern(/^[a-z0-9-]+$/)

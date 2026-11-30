@@ -2078,7 +2078,7 @@ export const referrals = pgTable(
 /**
  * prydd_names: the public name a Consumer chose, e.g. `tolu`.
  *
- * The name is also `tolu.prydd.sol` on Solana, owned by the Consumer's vault,
+ * The name is also `tolu.prydd.sns` on Solana, owned by the Consumer's vault,
  * and `tolu.prydd.co` on the web. The chain is the source of truth for where
  * a name points; this table is who asked for which name, so a name can be
  * held back, released when its Account closes, and refused twice.
@@ -2095,7 +2095,7 @@ export const pryddNames = pgTable(
     userId: text('user_id')
       .notNull()
       .references(() => users.id),
-    /** Lowercase label only: `tolu`, not `tolu.prydd.sol`. */
+    /** Lowercase label only: `tolu`, not `tolu.prydd.sns`. */
     name: text('name').notNull(),
     /** The vault the name was pointed at when it was claimed. */
     ownerAddress: text('owner_address').notNull(),

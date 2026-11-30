@@ -1,7 +1,7 @@
 /**
  * What a Prydd Name may be.
  *
- * A name is a DNS label (`tolu.prydd.co`) and an SNS label (`tolu.prydd.sol`)
+ * A name is a DNS label (`tolu.prydd.co`) and an SNS label (`tolu.prydd.sns`)
  * at once, so it takes the stricter of the two: lowercase letters, digits and
  * single hyphens, never at either end.
  */
@@ -13,7 +13,7 @@ const LABEL = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /**
  * Labels the website, the product or the team already uses or may use, so a
- * Consumer can never hold `pay.prydd.co` or `support.prydd.sol`.
+ * Consumer can never hold `pay.prydd.co` or `support.prydd.sns`.
  */
 export const RESERVED_NAMES: ReadonlySet<string> = new Set([
   'about',

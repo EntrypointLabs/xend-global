@@ -6,7 +6,7 @@ import { z } from "zod";
  */
 export const PryddNameSchema = z.object({
   name: z.string(),
-  solName: z.string(),
+  snsName: z.string(),
   url: z.string(),
   address: z.string(),
 });

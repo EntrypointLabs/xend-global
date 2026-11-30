@@ -1,12 +1,12 @@
 /**
  * Devnet tooling for Prydd Names.
  *
- *   register-parent [--sol N]  Buys <PRYDD_NAMES_PARENT>.sol for the authority,
+ *   register-parent [--sol N]  Buys <PRYDD_NAMES_PARENT>.sns for the authority,
  *                              paying in wrapped SOL. Wraps N SOL (default 1),
  *                              then unwraps whatever the purchase left over.
- *   claim <name> <owner>       Creates <name>.<parent>.sol owned by <owner>,
+ *   claim <name> <owner>       Creates <name>.<parent>.sns owned by <owner>,
  *                              through the same adapter the backend uses.
- *   resolve <name>             Prints what <name>.<parent>.sol resolves to.
+ *   resolve <name>             Prints what <name>.<parent>.sns resolves to.
  *   release <name>             Takes the name back and deletes it.
  *
  * Reads PRYDD_NAMES_AUTHORITY_SECRET_KEY (base58) and, optionally,
@@ -64,7 +64,7 @@ async function registerParent(sol: number): Promise<void> {
   ).pubkey;
   if (await connection.getAccountInfo(parentKey)) {
     console.log(
-      `${env.PRYDD_NAMES_PARENT}.sol already exists: ${parentKey.toBase58()}`,
+      `${env.PRYDD_NAMES_PARENT}.sns already exists: ${parentKey.toBase58()}`,
     );
     return;
   }
@@ -102,7 +102,7 @@ async function registerParent(sol: number): Promise<void> {
       ).flat(),
     );
     console.log(
-      `registered ${env.PRYDD_NAMES_PARENT}.sol: ${await sendAndConfirmTransaction(connection, register, [authority])}`,
+      `registered ${env.PRYDD_NAMES_PARENT}.sns: ${await sendAndConfirmTransaction(connection, register, [authority])}`,
     );
   } finally {
     const unwrap = new Transaction().add(

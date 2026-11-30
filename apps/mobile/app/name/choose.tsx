@@ -60,13 +60,13 @@ export default function ChooseNameScreen() {
       : result && !result.available
         ? AVAILABILITY_MESSAGES[result.reason]
         : available
-          ? `${input}.prydd.sol is free`
+          ? `${input}.prydd.sns is free`
           : null;
 
   const confirmClaim = () =>
     Alert.alert(
       `Make ${input} public?`,
-      `Anyone who looks up ${input}.prydd.sol or opens ${input}.prydd.co will see your account address, and from it your balance and payments on Solana.`,
+      `Anyone who looks up ${input}.prydd.sns or opens ${input}.prydd.co will see your account address, and from it your balance and payments on Solana.`,
       [
         { text: "Cancel", style: "cancel" },
         { text: "Make it public", onPress: () => claim.mutate(input) },
@@ -128,7 +128,7 @@ export default function ChooseNameScreen() {
           className="flex-1 text-[24px] text-ink"
         />
         <Typography weight="500" className="text-[17px] text-foreground/35">
-          .prydd.sol
+          .prydd.sns
         </Typography>
       </Pressable>
       <View className="mt-3 min-h-5 flex-row items-center gap-1.5">

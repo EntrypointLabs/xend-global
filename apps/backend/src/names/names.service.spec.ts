@@ -165,7 +165,7 @@ describe('NamesService', () => {
       const claimed = await service.claim('tolu-user', '  Tolu ', T0);
       expect(claimed).toEqual({
         name: 'tolu',
-        solName: 'tolu.prydd.sol',
+        snsName: 'tolu.prydd.sns',
         url: 'https://tolu.prydd.co',
         address: 'VaultTolu',
       });
@@ -298,7 +298,7 @@ describe('NamesService', () => {
       chain.owners.set('tolu', 'VaultTolu');
       await expect(service.lookup('TOLU')).resolves.toEqual({
         name: 'tolu',
-        solName: 'tolu.prydd.sol',
+        snsName: 'tolu.prydd.sns',
         url: 'https://tolu.prydd.co',
         address: 'VaultTolu',
       });

@@ -2071,7 +2071,7 @@ class BackendClient {
   }
 
   /**
-   * POST /names: creates `<name>.prydd.sol` pointing at the Account. Refused
+   * POST /names: creates `<name>.prydd.sns` pointing at the Account. Refused
    * with NAME_INVALID, NAME_TAKEN, NAME_ALREADY_HELD, NAME_NEEDS_ACCOUNT,
    * NAMES_UNAVAILABLE or NAME_CHAIN_FAILED, each with a message fit to show.
    */
@@ -2080,7 +2080,7 @@ class BackendClient {
       await new Promise((resolve) => setTimeout(resolve, 600));
       demoName = {
         name,
-        solName: `${name}.prydd.sol`,
+        snsName: `${name}.prydd.sns`,
         url: `https://${name}.prydd.co`,
         address: "DemoVau1t1111111111111111111111111111111111",
       };

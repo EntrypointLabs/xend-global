@@ -22,11 +22,11 @@ export const RELEASE_HOLD_MS = 30 * 24 * 60 * 60 * 1000;
 export interface PryddName {
   /** `tolu` */
   name: string;
-  /** `tolu.prydd.sol` */
-  solName: string;
+  /** `tolu.prydd.sns` */
+  snsName: string;
   /** `https://tolu.prydd.co` */
   url: string;
-  /** What `tolu.prydd.sol` resolves to: the Consumer's vault. */
+  /** What `tolu.prydd.sns` resolves to: the Consumer's vault. */
   address: string;
 }
 
@@ -47,7 +47,7 @@ export class NamesService {
   describe(name: string, address: string): PryddName {
     return {
       name,
-      solName: `${name}.${this.chain.parent}.sol`,
+      snsName: `${name}.${this.chain.parent}.sns`,
       url: `https://${name}.${this.webHost}`,
       address,
     };

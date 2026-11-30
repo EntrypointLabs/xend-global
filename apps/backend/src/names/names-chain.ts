@@ -23,18 +23,18 @@ export const NAMES_CHAIN = Symbol('NAMES_CHAIN');
 /**
  * The Solana Name Service, as far as Prydd Names need it.
  *
- * Prydd owns the parent domain (`prydd.sol`). Claiming creates
- * `<name>.prydd.sol` and hands it to the Consumer's vault, so every wallet
+ * Prydd owns the parent domain (`prydd.sns`, shown as `.sol` before SNS
+ * renamed it in 2026). Claiming creates `<name>.prydd.sns` and hands it to the Consumer's vault, so every wallet
  * resolves it to their Account without reading any record. Prydd keeps the
  * power to take it back, because the name program lets the parent's owner
  * move a subdomain without the subdomain owner's signature.
  */
 export interface NamesChain {
-  /** `prydd`, for `prydd.sol`. */
+  /** `prydd`, for `prydd.sns`. */
   readonly parent: string;
   /** Whether this process can sign claims and releases. Reads work without. */
   readonly canWrite: boolean;
-  /** The address `<name>.prydd.sol` resolves to, or null when it doesn't exist. */
+  /** The address `<name>.prydd.sns` resolves to, or null when it doesn't exist. */
   ownerOf(name: string): Promise<string | null>;
   /** The parent's own address: a name it owns is not handed to anyone. */
   readonly authorityAddress: string | null;
@@ -70,7 +70,7 @@ export class Web3NamesChain implements NamesChain {
       : null;
     // The address only. NEVER log the secret key.
     this.logger.log(
-      `names.chain.ready cluster=${this.cluster} parent=${this.parent}.sol authority=${this.authority?.publicKey.toBase58() ?? 'none'}`,
+      `names.chain.ready cluster=${this.cluster} parent=${this.parent}.sns authority=${this.authority?.publicKey.toBase58() ?? 'none'}`,
     );
   }
 

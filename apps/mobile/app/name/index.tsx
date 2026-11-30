@@ -61,7 +61,7 @@ export default function PryddNameScreen() {
         {
           icon: "at",
           title: "One name, any wallet",
-          body: "People send you dollars to yourname.prydd.sol, from Prydd or any Solana wallet.",
+          body: "People send you dollars to yourname.prydd.sns, from Prydd or any Solana wallet.",
         },
         {
           icon: "link",
@@ -107,7 +107,7 @@ function HeldName({ name }: { name: PryddName }) {
   const confirmRelease = () =>
     Alert.alert(
       `Remove ${name.name}?`,
-      `${name.solName} and ${page} stop working straight away. Nobody else can take the name for 30 days.`,
+      `${name.snsName} and ${page} stop working straight away. Nobody else can take the name for 30 days.`,
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -157,8 +157,8 @@ function HeldName({ name }: { name: PryddName }) {
       <View className="mt-5">
         <CopyRow
           label="Pay me from any wallet"
-          value={name.solName}
-          onCopy={() => void copy(name.solName)}
+          value={name.snsName}
+          onCopy={() => void copy(name.snsName)}
         />
         <CopyRow
           label="My page"
