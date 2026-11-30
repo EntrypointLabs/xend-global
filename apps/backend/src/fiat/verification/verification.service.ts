@@ -113,7 +113,7 @@ export class FiatVerificationService {
           "That code didn't match. Check it and try again.",
         );
       }
-      throw this.unavailable(error);
+      throw await this.sessionFailure(row, error);
     }
     return toView(
       await this.save(userId, row.externalUserId, session),
@@ -130,8 +130,12 @@ export class FiatVerificationService {
         409,
       );
     }
-    const sessionId = row.sessionId;
-    const session = await this.call(() => this.paj.resendKycOtp(sessionId));
+    let session: PajKycSession;
+    try {
+      session = await this.paj.resendKycOtp(row.sessionId);
+    } catch (error) {
+      throw await this.sessionFailure(row, error);
+    }
     return toView(
       await this.save(userId, row.externalUserId, session),
       session,
@@ -216,6 +220,37 @@ export class FiatVerificationService {
       this.config.get<string>('PAJ_API_KEY') ??
       '';
     return `prydd_${createHmac('sha256', key).update(userId).digest('hex').slice(0, 32)}`;
+  }
+
+  /**
+   * PAJ answers 404 for a session it no longer knows, usually one that expired
+   * or was replaced. Retrying can never work, so the session is dropped and
+   * the Consumer starts again from their BVN.
+   */
+  private async sessionFailure(row: Row, error: unknown): Promise<FiatError> {
+    if (!(error instanceof PajRequestError) || error.status !== 404) {
+      return this.unavailable(error);
+    }
+    const ageSeconds = Math.round(
+      (Date.now() - row.updatedAt.getTime()) / 1000,
+    );
+    this.logger.warn(`paj.kyc session_gone age_s=${ageSeconds}`);
+    await this.db.client
+      .update(fiatVerifications)
+      .set({ status: 'NOT_STARTED', sessionId: null, updatedAt: new Date() })
+      .where(
+        // A late 404 for an old session must not clear one started since.
+        and(
+          eq(fiatVerifications.userId, row.userId),
+          eq(fiatVerifications.sessionId, row.sessionId ?? ''),
+          eq(fiatVerifications.status, 'OTP_SENT'),
+        ),
+      );
+    return new FiatError(
+      'CODE_EXPIRED',
+      'That code has expired. Enter your BVN again to get a new one.',
+      410,
+    );
   }
 
   private async call<T>(work: () => Promise<T>): Promise<T> {

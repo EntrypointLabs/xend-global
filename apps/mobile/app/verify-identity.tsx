@@ -14,7 +14,11 @@ import { useNow } from "@/hooks/useNow";
 import { usePalette } from "@/hooks/usePalette";
 import { apiClient } from "@/utils/apiClient";
 import { displayMoney } from "@/utils/display-money";
-import { fiatErrorMessage, type Verification } from "@/utils/fiat";
+import {
+  fiatErrorCode,
+  fiatErrorMessage,
+  type Verification,
+} from "@/utils/fiat";
 
 const DISPLAY = { fontFamily: "Montserrat_900Black" } as const;
 const RESEND_AFTER_MS = 60_000;
@@ -102,6 +106,14 @@ export default function VerifyIdentityScreen() {
       setError(
         fiatErrorMessage(err) ?? "Something went wrong. Try again in a moment."
       );
+      // The code's session is gone on the partner's side; only a new BVN
+      // entry can start another.
+      if (fiatErrorCode(err) === "CODE_EXPIRED") {
+        queryClient.setQueryData(["fiat", "verification"], {
+          status: "unverified",
+        });
+        setStep("bvn");
+      }
     } finally {
       setBusy(false);
     }
