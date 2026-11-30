@@ -236,6 +236,9 @@ const CLOSED_TO_ENTRY: readonly string[] = [
   'POST /webhooks/fiat/paycrest',
   'GET /health',
   'GET /health/live',
+  // Read by the outside uptime monitor; statuses only, no amounts or ids.
+  'GET /health/platform',
+  'GET /health/platform/:component',
   // A public image a Merchant shows the world; no session reaches it.
   'GET /v1/merchant-logos/:id',
   'GET /features',

@@ -423,7 +423,7 @@ describe('FiatService real ramp orders', () => {
       new FiatProviderRegistry([ramp], config),
       new RampStore(),
       {
-        verifiedCustomerId: async () => customer,
+        verifiedExternalUserId: async () => customer,
       } as unknown as FiatVerificationService,
       config,
     );
@@ -450,7 +450,9 @@ describe('FiatService real ramp orders', () => {
         `^https://api\\.example/webhooks/fiat/paj/orders/${order.id}/[0-9a-f]{40}$`,
       ),
     );
-    expect(ramp.createOrder.mock.calls[0][0]).not.toHaveProperty('customerId');
+    expect(ramp.createOrder.mock.calls[0][0]).not.toHaveProperty(
+      'externalUserId',
+    );
 
     const next = await quote(1);
     expect(next.verification?.verificationRequired).toBe(true);
@@ -470,13 +472,13 @@ describe('FiatService real ramp orders', () => {
     });
   });
 
-  it('sends the verified customer id and lifts the limit', async () => {
-    customer = 'cus_1';
+  it('names the verified Consumer to the provider and lifts the limit', async () => {
+    customer = 'prydd_abc';
     const big = await quote(400_000);
     expect(big.verification?.verificationRequired).toBe(false);
     await create(big.id, 'key-000003');
     expect(ramp.createOrder).toHaveBeenCalledWith(
-      expect.objectContaining({ customerId: 'cus_1' }),
+      expect.objectContaining({ externalUserId: 'prydd_abc' }),
     );
   });
 
