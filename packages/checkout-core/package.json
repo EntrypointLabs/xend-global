@@ -1,6 +1,6 @@
 {
   "name": "@prydd/checkout-core",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Pay with Prydd checkout button and result relay. Framework-agnostic, zero runtime dependencies.",
   "license": "MIT",
   "repository": {
@@ -29,6 +29,16 @@
       "require": {
         "types": "./dist/webhook/verify.d.cts",
         "default": "./dist/webhook/verify.cjs"
+      }
+    },
+    "./payout": {
+      "import": {
+        "types": "./dist/payout/payout.d.mts",
+        "default": "./dist/payout/payout.mjs"
+      },
+      "require": {
+        "types": "./dist/payout/payout.d.cts",
+        "default": "./dist/payout/payout.cjs"
       }
     }
   },

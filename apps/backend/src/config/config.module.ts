@@ -24,6 +24,8 @@ export const USDC_MINT_BY_CLUSTER = {
         // Production runs only the providers named in both lists.
         FIAT_PRODUCTION_PROVIDERS: Joi.string().allow('').default(''),
         FIAT_UNVERIFIED_LIMIT_NAIRA: Joi.number().min(0).default(50000),
+        // PAJ's cap after BVN verification, per order and per 24 hours.
+        FIAT_VERIFIED_LIMIT_NAIRA: Joi.number().min(0).default(5000000),
         FIAT_DEPOSIT_WINDOW_MINUTES: Joi.number().min(5).max(4320).default(30),
         // Public origin PAJ posts per-order updates to, e.g. https://api.prydd.co
         FIAT_WEBHOOK_BASE_URL: Joi.string().uri().allow('').optional(),

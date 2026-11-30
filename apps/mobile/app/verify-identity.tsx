@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { TextInput, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useNavigation, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -13,10 +13,13 @@ import { ScreenVerificationCodeInput } from "@/components/ui/organisms";
 import { useNow } from "@/hooks/useNow";
 import { usePalette } from "@/hooks/usePalette";
 import { apiClient } from "@/utils/apiClient";
+import { displayMoney } from "@/utils/display-money";
 import { fiatErrorMessage, type Verification } from "@/utils/fiat";
 
 const DISPLAY = { fontFamily: "Montserrat_900Black" } as const;
 const RESEND_AFTER_MS = 60_000;
+/** PAJ sends a four-digit WhatsApp code. */
+const CODE_LENGTH = 4;
 
 const DECLINED: Record<string, string> = {
   ID_NOT_VERIFIED:
@@ -34,12 +37,19 @@ type Step = "intro" | "bvn" | "code";
  */
 export default function VerifyIdentityScreen() {
   const router = useRouter();
+  const navigation = useNavigation();
   const palette = usePalette();
   const queryClient = useQueryClient();
   const status = useQuery({
     queryKey: ["fiat", "verification"],
     queryFn: () => apiClient.verification(),
   });
+  const limits = useQuery({
+    queryKey: ["fiat", "limits"],
+    queryFn: () => apiClient.fiatLimits(),
+  });
+  const capBefore = nairaCap(limits.data?.unverifiedLimitMinor, "₦50,000");
+  const capAfter = nairaCap(limits.data?.verifiedLimitMinor, "₦5,000,000");
   const consent = useQuery({
     queryKey: ["fiat", "verification", "consent"],
     queryFn: () => apiClient.verificationConsent(),
@@ -57,11 +67,25 @@ export default function VerifyIdentityScreen() {
   const close = () =>
     router.canGoBack() ? router.back() : router.replace("/(tabs)");
 
+  // Mid-flow, a swipe from the edge would leave the page and lose the step;
+  // the back button walks back one step instead.
   useEffect(() => {
-    if (current?.status === "code_sent" && step === "intro" && !result) {
+    navigation.setOptions({ gestureEnabled: step === "intro" });
+  }, [navigation, step]);
+
+  // Reopening the page while a code is out goes straight to it, once. After
+  // that the Consumer moves between steps themselves, including back to the
+  // intro, which must not bounce them forward again.
+  const resumeChecked = useRef(false);
+  useEffect(() => {
+    // Decide on a fresh read: a cached status from before a code was sent
+    // would use up this once-only check and strand them on the intro.
+    if (resumeChecked.current || !status.data || status.isFetching) return;
+    resumeChecked.current = true;
+    if (status.data.status === "code_sent" && step === "intro" && !result) {
       setStep("code");
     }
-  }, [current?.status, step, result]);
+  }, [status.data, status.isFetching, step, result]);
 
   const settle = (next: Verification) => {
     setResult(next);
@@ -90,6 +114,8 @@ export default function VerifyIdentityScreen() {
       if (next.status === "code_sent") {
         setResult(null);
         setCodeSentAt(Date.now());
+        // Keep the cached status in step, so reopening the page knows a code is out.
+        queryClient.setQueryData(["fiat", "verification"], next);
         setStep("code");
       } else {
         settle(next);
@@ -110,7 +136,7 @@ export default function VerifyIdentityScreen() {
       <Result
         art="verify"
         title="You're verified"
-        body="Your naira limits are raised, so you can add and send well over ₦50,000 a day."
+        body="Your naira limits are raised, so you can add and send up to ₦5,000,000 a day."
         action={{ title: "Done", onPress: close }}
       />
     );
@@ -151,66 +177,95 @@ export default function VerifyIdentityScreen() {
   if (step === "intro") {
     return (
       <FeatureScreen
-        leave="close"
         footer={
-          <PillButton
-            title="Agree and continue"
-            disabled={!consent.data}
-            loading={consent.isLoading}
-            onPress={() => setStep("bvn")}
-          />
+          <View className="gap-3">
+            {consent.data ? (
+              <Typography
+                weight="500"
+                className="text-center text-[12px] leading-[17px] text-foreground/50"
+              >
+                {consent.data.text}
+              </Typography>
+            ) : consent.isError ? (
+              <Footnote tone="error" className="text-center">
+                {"Verification isn't available right now. Try again later."}
+              </Footnote>
+            ) : null}
+            <PillButton
+              title="Start verification"
+              disabled={!consent.data}
+              loading={consent.isLoading}
+              onPress={() => setStep("bvn")}
+            />
+          </View>
         }
       >
-        <View className="overflow-hidden rounded-[28px] bg-muted px-6 pb-5 pt-7">
-          <Typography
-            accessibilityRole="header"
-            className="max-w-[210px] text-[34px] uppercase leading-[34px] tracking-[-1px] text-ink"
-            style={DISPLAY}
-          >
-            Raise your limit
+        <Illustration name="verify" size={64} />
+        <Typography
+          accessibilityRole="header"
+          weight="700"
+          className="mt-5 text-[32px] leading-[38px] tracking-[-0.8px] text-ink"
+        >
+          Raise your naira limit
+        </Typography>
+        <Typography
+          weight="500"
+          className="mt-2 text-[14px] leading-[20px] text-foreground/55"
+        >
+          One BVN check, about a minute.
+        </Typography>
+
+        <View
+          accessible
+          accessibilityLabel={`From ${capBefore} to ${capAfter} a day`}
+          className="mt-8 rounded-[20px] bg-foreground/[0.04] px-5 py-5"
+        >
+          <Typography weight="500" className="text-[13px] text-foreground/50">
+            Add and send each day
           </Typography>
-          <Typography
-            weight="500"
-            className="mt-2 max-w-[200px] text-[14px] leading-[20px] text-foreground/55"
-          >
-            One BVN check, about a minute.
-          </Typography>
-          <View className="absolute -bottom-3 -right-3">
-            <Illustration name="verify" size={150} />
-          </View>
-          <View className="h-16" />
-        </View>
-        <View className="mt-7 gap-6">
-          <Benefit
-            icon="trending-up-outline"
-            title="Move more than ₦50,000 a day"
-            body="Without it, naira deposits and bank sends stop at ₦50,000 in any 24 hours."
-          />
-          <Benefit
-            icon="logo-whatsapp"
-            title="Your BVN and one code"
-            body="We send a code on WhatsApp to the phone number on your BVN."
-          />
-          <Benefit
-            icon="shield-checkmark-outline"
-            title="Your BVN is never stored"
-            body="It goes straight to our partner, Paj, to confirm it's you."
-          />
-        </View>
-        {consent.data ? (
-          <View className="mt-7 rounded-[20px] bg-foreground/[0.03] p-4">
+          <View className="mt-2 flex-row items-center gap-3">
             <Typography
-              weight="500"
-              className="text-[12px] leading-[18px] text-foreground/60"
+              className="text-[20px] tabular-nums text-foreground/35"
+              style={DISPLAY}
             >
-              {consent.data.text}
+              {capBefore}
+            </Typography>
+            <Ionicons name="arrow-forward" size={18} color={palette.fg(0.35)} />
+            <Typography
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              className="shrink text-[28px] tabular-nums tracking-[-0.6px] text-ink"
+              style={DISPLAY}
+            >
+              {capAfter}
             </Typography>
           </View>
-        ) : consent.isError ? (
-          <Footnote tone="error" className="mt-7">
-            {"Verification isn't available right now. Try again later."}
-          </Footnote>
-        ) : null}
+        </View>
+
+        <Typography
+          accessibilityRole="header"
+          weight="700"
+          className="mt-9 text-[16px] text-ink"
+        >
+          How it works
+        </Typography>
+        <View className="mt-4 gap-5">
+          <HowStep
+            n={1}
+            title="Enter your BVN"
+            body="It goes straight to our partner, Paj. Prydd never stores it."
+          />
+          <HowStep
+            n={2}
+            title="Type the WhatsApp code"
+            body="Paj sends it to the phone number on your BVN."
+          />
+          <HowStep
+            n={3}
+            title="Your limit goes up"
+            body="Usually straight away, sometimes after a short check."
+          />
+        </View>
       </FeatureScreen>
     );
   }
@@ -219,6 +274,10 @@ export default function VerifyIdentityScreen() {
     return (
       <FeatureScreen
         avoidKeyboard
+        onBack={() => {
+          setError(null);
+          setStep("intro");
+        }}
         footer={
           <View className="gap-3">
             {error ? (
@@ -284,6 +343,10 @@ export default function VerifyIdentityScreen() {
   return (
     <FeatureScreen
       avoidKeyboard
+      onBack={() => {
+        setError(null);
+        setStep("bvn");
+      }}
       footer={
         error ? (
           <Footnote tone="error" className="text-center">
@@ -308,6 +371,7 @@ export default function VerifyIdentityScreen() {
       <View className="mt-8">
         <ScreenVerificationCodeInput
           tone="light"
+          length={CODE_LENGTH}
           onCodeComplete={(code) => void confirm(code)}
         />
       </View>
@@ -344,22 +408,23 @@ export default function VerifyIdentityScreen() {
   );
 }
 
-function Benefit({
-  icon,
+function HowStep({
+  n,
   title,
   body,
 }: {
-  icon: keyof typeof Ionicons.glyphMap;
+  n: number;
   title: string;
   body: string;
 }) {
-  const palette = usePalette();
   return (
     <View className="flex-row gap-3.5">
-      <View className="size-10 items-center justify-center rounded-full border border-foreground/[0.1]">
-        <Ionicons name={icon} size={19} color={palette.ink} />
+      <View className="size-8 items-center justify-center rounded-full bg-foreground/[0.06]">
+        <Typography weight="700" className="text-[14px] text-ink">
+          {n}
+        </Typography>
       </View>
-      <View className="flex-1">
+      <View className="flex-1 pt-1">
         <Typography
           weight="600"
           className="text-[15px] leading-[20px] text-ink"
@@ -439,4 +504,9 @@ function Result({
       </View>
     </FeatureScreen>
   );
+}
+
+/** A cap in whole naira as people say it, or the known figure before it loads. */
+function nairaCap(minor: string | undefined, fallback: string): string {
+  return minor ? displayMoney("NGN", minor).replace(/\.00$/, "") : fallback;
 }
