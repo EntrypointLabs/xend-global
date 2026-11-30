@@ -88,7 +88,7 @@ export default function NairaLimitsScreen() {
     ) : null;
 
   return (
-    <FeatureScreen leave="close" footer={footer}>
+    <FeatureScreen footer={footer}>
       <Hero />
       {limits.data && stage ? (
         <Meters
@@ -129,7 +129,7 @@ function Hero() {
         How much naira you can add and send each day.
       </Typography>
       <View className="absolute -bottom-3 -right-3">
-        <Illustration name="verify" size={140} />
+        <Illustration name="limit" size={140} />
       </View>
       <View className="h-14" />
     </View>

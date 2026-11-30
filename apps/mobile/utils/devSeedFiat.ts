@@ -553,7 +553,7 @@ export const demoFiat = {
 
   async confirmVerification(code: string) {
     await latency();
-    if (code !== "123456")
+    if (code !== "1234")
       throw Object.assign(
         new Error("That code didn't match. Check it and try again."),
         {

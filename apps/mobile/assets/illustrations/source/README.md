@@ -18,16 +18,17 @@ match `jar.webp`, which set the style.
 
 ## Subjects
 
-| File       | Used on             | Subject                                                                                                                            |
-| ---------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `jar`      | Jars                | A short, wide ceramic jar with an open mouth, with two gold coins tumbling into it.                                                |
-| `group`    | Group spending      | A wide, shallow ceramic bowl heaped with gold coins, with three wooden spoons dipping into it from different sides.                |
-| `calendar` | Scheduled transfers | A chunky desk calendar block with two rounded metal binder rings on top and one large blank raised square on the front page.       |
-| `split`    | Split a bill        | A paper receipt torn cleanly into three pieces floating slightly apart, with a gold coin on the middle piece; abstract lines only. |
-| `convert`  | Convert price       | A thick gold coin standing on its edge, tilted, with two chunky curved arrows looping around it.                                   |
-| `atm`      | Find an ATM         | A chunky, rounded cash machine dispensing a short stack of banknotes; blank glowing screen.                                        |
-| `error`    | Error state         | A chunky exclamation mark in two separate pieces, a tall tapered bar and a round dot, tilted slightly.                             |
-| `limit`    | Spending limit      | A chunky rounded dial gauge, a thick semicircular arc with a stubby needle two thirds of the way round, a gold coin at its base.   |
+| File       | Used on                   | Subject                                                                                                                            |
+| ---------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `jar`      | Jars                      | A short, wide ceramic jar with an open mouth, with two gold coins tumbling into it.                                                |
+| `group`    | Group spending            | A wide, shallow ceramic bowl heaped with gold coins, with three wooden spoons dipping into it from different sides.                |
+| `calendar` | Scheduled transfers       | A chunky desk calendar block with two rounded metal binder rings on top and one large blank raised square on the front page.       |
+| `split`    | Split a bill              | A paper receipt torn cleanly into three pieces floating slightly apart, with a gold coin on the middle piece; abstract lines only. |
+| `convert`  | Convert price             | A thick gold coin standing on its edge, tilted, with two chunky curved arrows looping around it.                                   |
+| `atm`      | Find an ATM               | A chunky, rounded cash machine dispensing a short stack of banknotes; blank glowing screen.                                        |
+| `error`    | Error state               | A chunky exclamation mark in two separate pieces, a tall tapered bar and a round dot, tilted slightly.                             |
+| `limit`    | Spending and naira limits | A chunky rounded dial gauge, a thick semicircular arc with a stubby needle two thirds of the way round, a gold coin at its base.   |
+| `verify`   | Verify identity           | A chunky rounded shield standing upright with a thick raised checkmark, and one thick gold coin resting against its lower edge.    |
 
 ## Activity marks
 
