@@ -63,6 +63,11 @@ export class NamesService {
     return this.describe(name, owner);
   }
 
+  /** Whether a name can be claimed now: false until the names authority is set. */
+  get claimsOpen(): boolean {
+    return this.chain.canWrite;
+  }
+
   async mine(userId: string): Promise<PryddName | null> {
     const row = await this.store.liveForUser(userId);
     if (!row || row.status !== 'active') return null;

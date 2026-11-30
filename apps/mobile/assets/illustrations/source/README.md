@@ -28,6 +28,8 @@ match `jar.webp`, which set the style.
 | `atm`      | Find an ATM         | A chunky, rounded cash machine dispensing a short stack of banknotes; blank glowing screen.                                        |
 | `error`    | Error state         | A chunky exclamation mark in two separate pieces, a tall tapered bar and a round dot, tilted slightly.                             |
 | `limit`    | Spending limit      | A chunky rounded dial gauge, a thick semicircular arc with a stubby needle two thirds of the way round, a gold coin at its base.   |
+| `invite`   | Invite friends      | A chunky envelope with its flap open and two thick gold coins rising out of it.                                                    |
+| `name`     | Prydd Name          | A chunky blank luggage-style tag on a short looped string, with one thick gold coin threaded onto the string.                      |
 
 ## Activity marks
 

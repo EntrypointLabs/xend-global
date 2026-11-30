@@ -60,8 +60,11 @@ export class NamesController {
   @UseGuards(ConsumerAuthGuard)
   async mine(
     @Req() req: AuthenticatedRequest,
-  ): Promise<{ name: PryddName | null }> {
-    return { name: await this.names.mine(req.user.userId) };
+  ): Promise<{ name: PryddName | null; claimsOpen: boolean }> {
+    return {
+      name: await this.names.mine(req.user.userId),
+      claimsOpen: this.names.claimsOpen,
+    };
   }
 
   @Get('availability')

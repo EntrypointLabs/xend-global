@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/organisms/home/StatusCarousel";
 import { homeNudges, type NudgeKey } from "@/utils/homeNudges";
 import { useRouter } from "expo-router";
+import { useReferralAsk } from "@/hooks/useReferralAsk";
 import { BottomSheetModal } from "@gorhom/bottom-sheet";
 import { SendFlowModal } from "@/components/ui/organisms/send/SendFlowModal";
 import type { SendMode } from "@/components/ui/organisms/send/bankAccount";
@@ -553,5 +554,6 @@ function localLabels(
 }
 
 export default function HomeScreen() {
+  useReferralAsk();
   return <HomeScreenContent />;
 }

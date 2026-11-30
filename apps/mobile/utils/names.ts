@@ -12,7 +12,12 @@ export const PryddNameSchema = z.object({
 });
 export type PryddName = z.infer<typeof PryddNameSchema>;
 
-export const MyNameSchema = z.object({ name: PryddNameSchema.nullable() });
+export const MyNameSchema = z.object({
+  name: PryddNameSchema.nullable(),
+  /** False until the server holds the key that signs claims. */
+  claimsOpen: z.boolean().default(false),
+});
+export type MyName = z.infer<typeof MyNameSchema>;
 
 export const NameAvailabilitySchema = z.union([
   z.object({ name: z.string(), available: z.literal(true) }),
@@ -53,3 +58,5 @@ export const AVAILABILITY_MESSAGES: Record<
   blocked: "That name isn't allowed.",
   taken: "That name is taken.",
 };
+
+export const MY_NAME_KEY = ["names", "me"] as const;

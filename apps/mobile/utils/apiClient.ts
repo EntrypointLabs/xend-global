@@ -92,6 +92,7 @@ import {
   MyNameSchema,
   NameAvailabilitySchema,
   PryddNameSchema,
+  type MyName,
   type NameAvailability,
   type PryddName,
 } from "@/utils/names";
@@ -878,6 +879,9 @@ export function apiErrorMaskedEmail(err: unknown): string | null {
   const masked = err instanceof ApiError ? err.data?.maskedEmail : null;
   return typeof masked === "string" ? masked : null;
 }
+
+/** The demo seed's claimed name, kept for the session so its screens can be shown. */
+let demoName: PryddName | null = null;
 
 class BackendClient {
   private baseUrl: string;
@@ -2021,7 +2025,7 @@ class BackendClient {
     if (SEED_DEMO) {
       return {
         code: "PRYDD42",
-        link: "https://prydd.co/download?ref=PRYDD42",
+        link: "https://prydd.co/r/PRYDD42",
         referrals: 3,
         referred: false,
         canClaim: true,
@@ -2049,11 +2053,11 @@ class BackendClient {
     ClaimReferralResponseSchema.parse(raw);
   }
 
-  /** GET /names/me: the Consumer's public name, or null. */
-  async getMyName(): Promise<PryddName | null> {
-    if (SEED_DEMO) return null;
+  /** GET /names/me: the Consumer's public name, or null, and whether claiming is open. */
+  async getMyName(): Promise<MyName> {
+    if (SEED_DEMO) return { name: demoName, claimsOpen: true };
     const raw = await this.request<unknown>("/names/me", { auth: true });
-    return MyNameSchema.parse(raw).name;
+    return MyNameSchema.parse(raw);
   }
 
   /** GET /names/availability: whether `name` can be claimed, and if not why. */
@@ -2074,12 +2078,13 @@ class BackendClient {
   async claimName(name: string): Promise<PryddName> {
     if (SEED_DEMO) {
       await new Promise((resolve) => setTimeout(resolve, 600));
-      return {
+      demoName = {
         name,
         solName: `${name}.prydd.sol`,
         url: `https://${name}.prydd.co`,
         address: "DemoVau1t1111111111111111111111111111111111",
       };
+      return demoName;
     }
     const raw = await this.request<unknown>("/names", {
       method: "POST",
@@ -2091,7 +2096,10 @@ class BackendClient {
 
   /** DELETE /names/me: takes the name off-chain. */
   async releaseName(): Promise<void> {
-    if (SEED_DEMO) return;
+    if (SEED_DEMO) {
+      demoName = null;
+      return;
+    }
     await this.request<unknown>("/names/me", { method: "DELETE", auth: true });
   }
 

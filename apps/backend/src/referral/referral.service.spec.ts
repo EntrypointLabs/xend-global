@@ -133,7 +133,7 @@ describe('ReferralService', () => {
       const second = await service.mine('ada', T0);
       expect(first.code).toBe('AAAAAAA');
       expect(second.code).toBe('AAAAAAA');
-      expect(first.link).toBe('https://prydd.co/download?ref=AAAAAAA');
+      expect(first.link).toBe('https://prydd.co/r/AAAAAAA');
     });
 
     it('mints again when the code is already taken', async () => {

@@ -21,7 +21,7 @@ const MINT_ATTEMPTS = 5;
  */
 export const CLAIM_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 
-const SHARE_LINK_BASE = 'https://prydd.co/download';
+const SHARE_LINK_BASE = 'https://prydd.co/r';
 
 export function generateReferralCode(): string {
   let code = '';
@@ -144,5 +144,5 @@ function withinWindow(createdAt: Date, now: Date): boolean {
 }
 
 export function shareLink(code: string): string {
-  return `${SHARE_LINK_BASE}?ref=${encodeURIComponent(code)}`;
+  return `${SHARE_LINK_BASE}/${encodeURIComponent(code)}`;
 }

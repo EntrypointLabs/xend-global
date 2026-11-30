@@ -192,7 +192,9 @@ describe('NamesService', () => {
     });
 
     it('refuses when claims are switched off', async () => {
+      expect(service.claimsOpen).toBe(true);
       chain.canWrite = false;
+      expect(service.claimsOpen).toBe(false);
       await expect(
         service.claim('tolu-user', 'tolu', T0),
       ).rejects.toBeInstanceOf(NamesUnavailableError);
