@@ -37,6 +37,8 @@ interface RecipientStepProps {
   onScanPress: () => void;
   recipient: string;
   setRecipient: (recipient: string) => void;
+  /** Off when Send opens on the amount step, where a keyboard would cover the pad. */
+  autoFocus?: boolean;
 }
 
 export default memo(function RecipientStep({
@@ -44,6 +46,7 @@ export default memo(function RecipientStep({
   onScanPress,
   recipient,
   setRecipient,
+  autoFocus = true,
 }: RecipientStepProps) {
   const palette = usePalette();
   const inputRef = useRef<TextInput | null>(null);
@@ -100,11 +103,12 @@ export default memo(function RecipientStep({
 
   // Focus input on mount
   useEffect(() => {
+    if (!autoFocus) return;
     const timer = setTimeout(() => {
       inputRef.current?.focus();
     }, 300);
     return () => clearTimeout(timer);
-  }, []);
+  }, [autoFocus]);
 
   const { isValid, label, icon } = useMemo(() => {
     if (debouncedRecipient.length === 0) {
