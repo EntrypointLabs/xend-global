@@ -78,12 +78,14 @@ export default function VerifyIdentityScreen() {
   // intro, which must not bounce them forward again.
   const resumeChecked = useRef(false);
   useEffect(() => {
-    if (resumeChecked.current || !status.data) return;
+    // Decide on a fresh read: a cached status from before a code was sent
+    // would use up this once-only check and strand them on the intro.
+    if (resumeChecked.current || !status.data || status.isFetching) return;
     resumeChecked.current = true;
     if (status.data.status === "code_sent" && step === "intro" && !result) {
       setStep("code");
     }
-  }, [status.data, step, result]);
+  }, [status.data, status.isFetching, step, result]);
 
   const settle = (next: Verification) => {
     setResult(next);
@@ -112,6 +114,8 @@ export default function VerifyIdentityScreen() {
       if (next.status === "code_sent") {
         setResult(null);
         setCodeSentAt(Date.now());
+        // Keep the cached status in step, so reopening the page knows a code is out.
+        queryClient.setQueryData(["fiat", "verification"], next);
         setStep("code");
       } else {
         settle(next);
