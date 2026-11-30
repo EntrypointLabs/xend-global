@@ -3,7 +3,9 @@ import {
   fiatErrorCode,
   fiatErrorMessage,
   minorToPlain,
+  nairaAllowanceKnown,
   nairaAllowanceLeft,
+  nairaLimitState,
 } from "../fiat";
 
 describe("naira ramp helpers", () => {
@@ -29,6 +31,52 @@ describe("naira ramp helpers", () => {
     };
     expect(nairaAllowanceLeft(limits, "receive")).toBe(0n);
     expect(nairaAllowanceLeft(limits, "send")).toBe(5_000_000n);
+  });
+
+  it("tells within, verify and past the verified cap apart", () => {
+    const unverified = {
+      verified: false,
+      windowHours: 24,
+      limitMinor: "5000000",
+      unverifiedLimitMinor: "5000000",
+      verifiedLimitMinor: "500000000",
+      used: { receive: "1000000", send: "0" },
+    };
+    expect(nairaLimitState(unverified, "receive", 4_000_000n)).toBe("ok");
+    expect(nairaLimitState(unverified, "receive", 4_000_001n)).toBe("verify");
+    expect(nairaLimitState(unverified, "receive", 499_000_000n)).toBe("verify");
+    expect(nairaLimitState(unverified, "receive", 499_000_001n)).toBe(
+      "reached"
+    );
+
+    const verified = {
+      ...unverified,
+      verified: true,
+      limitMinor: "500000000",
+    };
+    expect(nairaLimitState(verified, "receive", 499_000_000n)).toBe("ok");
+    expect(nairaLimitState(verified, "receive", 499_000_001n)).toBe("reached");
+  });
+
+  it("leaves a verified Consumer's limit to an older server that sends no verified cap", () => {
+    const limits = {
+      verified: true,
+      windowHours: 24,
+      limitMinor: "5000000",
+      used: { receive: "0", send: "0" },
+    };
+    expect(nairaLimitState(limits, "receive", 6_000_000n)).toBe("ok");
+    expect(nairaAllowanceKnown(limits, "receive")).toBeNull();
+  });
+
+  it("asks to verify when an older server gives no verified cap", () => {
+    const limits = {
+      verified: false,
+      windowHours: 24,
+      limitMinor: "5000000",
+      used: { receive: "0", send: "0" },
+    };
+    expect(nairaLimitState(limits, "send", 900_000_000n)).toBe("verify");
   });
 
   it("reads typed refusals and only trusts messages that came with a code", () => {
