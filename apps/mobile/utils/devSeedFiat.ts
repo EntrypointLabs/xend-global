@@ -32,6 +32,7 @@ const TRANSFER_SETTLE_MS = 3_000;
 const ORDER_STEP_MS = 6_000;
 const NGN_PER_USDC = 1_500n;
 const DEMO_LIMIT_MINOR = 5_000_000n;
+const DEMO_VERIFIED_LIMIT_MINOR = 500_000_000n;
 const UNIFIED_STEP_MS = 2_500;
 
 const KNOWN_RECIPIENTS: Record<string, string> = {
@@ -396,12 +397,18 @@ export const demoFiat = {
 
   check(nairaMinor: bigint, direction: "receive" | "send") {
     const used = BigInt(this.usedMinor(direction));
+    const verified = state.verification === "verified";
+    const over = (cap: bigint) => nairaMinor > cap || used + nairaMinor > cap;
+    const limitReached = over(DEMO_VERIFIED_LIMIT_MINOR);
     return {
-      limitMinor: DEMO_LIMIT_MINOR.toString(),
+      limitMinor: (verified
+        ? DEMO_VERIFIED_LIMIT_MINOR
+        : DEMO_LIMIT_MINOR
+      ).toString(),
       usedMinor: used.toString(),
       verificationRequired:
-        state.verification !== "verified" &&
-        (nairaMinor > DEMO_LIMIT_MINOR || used + nairaMinor > DEMO_LIMIT_MINOR),
+        !verified && !limitReached && over(DEMO_LIMIT_MINOR),
+      limitReached,
     };
   },
 
@@ -431,7 +438,12 @@ export const demoFiat = {
     await latency();
     return {
       verified: state.verification === "verified",
-      limitMinor: DEMO_LIMIT_MINOR.toString(),
+      limitMinor: (state.verification === "verified"
+        ? DEMO_VERIFIED_LIMIT_MINOR
+        : DEMO_LIMIT_MINOR
+      ).toString(),
+      unverifiedLimitMinor: DEMO_LIMIT_MINOR.toString(),
+      verifiedLimitMinor: DEMO_VERIFIED_LIMIT_MINOR.toString(),
       used: {
         receive: this.usedMinor("receive"),
         send: this.usedMinor("send"),
@@ -444,6 +456,11 @@ export const demoFiat = {
     await latency();
     const quote = state.quotes.get(quoteId);
     if (!quote) throw new Error("Get a fresh quote before continuing.");
+    if (quote.verification?.limitReached)
+      throw Object.assign(
+        new Error("That's more than the ₦5,000,000 you can move in 24 hours."),
+        { data: { code: "LIMIT_REACHED" }, status: 403 }
+      );
     if (quote.verification?.verificationRequired)
       throw Object.assign(new Error("Verify your identity to continue."), {
         data: { code: "VERIFICATION_REQUIRED" },

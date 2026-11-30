@@ -17,8 +17,9 @@ import { nextFiatStatus, providerFiatStatus } from './fiat-state';
 import { FiatVerificationService } from './verification/verification.service';
 import {
   DEFAULT_UNVERIFIED_LIMIT_NAIRA,
+  DEFAULT_VERIFIED_LIMIT_NAIRA,
   LIMIT_WINDOW_MS,
-  checkUnverifiedLimit,
+  checkNairaLimit,
   nairaMinorOf,
   usedNairaMinor,
   type LimitCheck,
@@ -50,17 +51,26 @@ export class FiatService {
     @Optional() private readonly config?: ConfigService,
   ) {}
 
-  private limitMinor(): bigint {
-    const naira = Number(
-      this.config?.get('FIAT_UNVERIFIED_LIMIT_NAIRA') ??
-        DEFAULT_UNVERIFIED_LIMIT_NAIRA,
-    );
+  private nairaLimitMinor(key: string, fallback: number): bigint {
+    const naira = Number(this.config?.get(key) ?? fallback);
     return BigInt(
       Math.round(
-        (Number.isFinite(naira) && naira >= 0
-          ? naira
-          : DEFAULT_UNVERIFIED_LIMIT_NAIRA) * 100,
+        (Number.isFinite(naira) && naira >= 0 ? naira : fallback) * 100,
       ),
+    );
+  }
+
+  private unverifiedLimitMinor(): bigint {
+    return this.nairaLimitMinor(
+      'FIAT_UNVERIFIED_LIMIT_NAIRA',
+      DEFAULT_UNVERIFIED_LIMIT_NAIRA,
+    );
+  }
+
+  private verifiedLimitMinor(): bigint {
+    return this.nairaLimitMinor(
+      'FIAT_VERIFIED_LIMIT_NAIRA',
+      DEFAULT_VERIFIED_LIMIT_NAIRA,
     );
   }
 
@@ -72,15 +82,16 @@ export class FiatService {
   ): Promise<LimitCheck> {
     const since = Date.now() - LIMIT_WINDOW_MS;
     const recent = await this.store.since(userId, new Date(since));
-    return checkUnverifiedLimit({
+    return checkNairaLimit({
       amountMinor: nairaMinorOf(quote),
       usedMinor: usedNairaMinor(recent, since, direction),
-      limitMinor: this.limitMinor(),
+      unverifiedLimitMinor: this.unverifiedLimitMinor(),
+      verifiedLimitMinor: this.verifiedLimitMinor(),
       verified: verifiedAs !== null,
     });
   }
 
-  /** The Consumer's allowance before verification, for the amount screens. */
+  /** The Consumer's naira allowance, for the amount and limits screens. */
   async limits(userId: string) {
     const verifiedAs =
       (await this.verification?.verifiedExternalUserId(userId)) ?? null;
@@ -88,9 +99,18 @@ export class FiatService {
     const recent = await this.store.since(userId, new Date(since));
     const receive = usedNairaMinor(recent, since, 'receive');
     const send = usedNairaMinor(recent, since, 'send');
+    const unverifiedLimit = this.unverifiedLimitMinor();
+    const verifiedLimit = this.verifiedLimitMinor();
     return {
       verified: verifiedAs !== null,
-      limitMinor: this.limitMinor().toString(),
+      // The cap that applies now; both are given so the app can say what
+      // verifying unlocks.
+      limitMinor: (verifiedAs !== null
+        ? verifiedLimit
+        : unverifiedLimit
+      ).toString(),
+      unverifiedLimitMinor: unverifiedLimit.toString(),
+      verifiedLimitMinor: verifiedLimit.toString(),
       used: { receive: receive.toString(), send: send.toString() },
       // Builds that predate the split read one figure for both screens. The
       // larger one keeps them from offering an amount the order would refuse.
@@ -358,6 +378,12 @@ export class FiatService {
         quote,
         externalUserId,
       );
+      if (check.limitReached)
+        throw new FiatError(
+          'LIMIT_REACHED',
+          `That's more than the ${nairaLabel(this.verifiedLimitMinor())} you can move in 24 hours. Try a smaller amount.`,
+          403,
+        );
       if (check.verificationRequired)
         throw new FiatError(
           'VERIFICATION_REQUIRED',
@@ -531,4 +557,8 @@ export class FiatService {
       }),
     );
   }
+}
+
+function nairaLabel(minor: bigint): string {
+  return `₦${(minor / 100n).toLocaleString('en-NG')}`;
 }

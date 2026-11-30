@@ -25,8 +25,8 @@ type Stage = "unverified" | "code_sent" | "in_review" | "verified";
 /**
  * How much naira the Consumer can add and send, and how to move up. Adding
  * and sending are counted apart, each against the same cap over the last 24
- * hours. Verifying with BVN lifts the cap; the backend reports no figure for
- * the raised limit, so none is shown.
+ * hours: ₦50,000 before BVN verification and ₦5,000,000 after, both set on
+ * the server.
  */
 export default function NairaLimitsScreen() {
   const router = useRouter();
@@ -69,21 +69,15 @@ export default function NairaLimitsScreen() {
           ? "code_sent"
           : "unverified";
 
-  if (stage === "verified") {
-    return (
-      <FeatureScreen leave="close" scroll={false}>
-        <Raised />
-      </FeatureScreen>
-    );
-  }
-
   const footer =
     stage === "unverified" || stage === "code_sent" ? (
       <PillButton
         title={
           stage === "code_sent"
             ? "Finish verifying"
-            : "Verify to raise your limits"
+            : limits.data?.verifiedLimitMinor
+              ? `Raise your limits to ${naira(limits.data.verifiedLimitMinor)}`
+              : "Verify to raise your limits"
         }
         onPress={() => router.push("/verify-identity")}
       />
@@ -93,7 +87,11 @@ export default function NairaLimitsScreen() {
     <FeatureScreen leave="close" footer={footer}>
       <Hero />
       {limits.data && stage ? (
-        <Meters limits={limits.data} inReview={stage === "in_review"} />
+        <Meters
+          limits={limits.data}
+          inReview={stage === "in_review"}
+          verified={stage === "verified"}
+        />
       ) : (
         <Loading />
       )}
@@ -134,33 +132,14 @@ function Hero() {
   );
 }
 
-function Raised() {
-  return (
-    <View className="flex-1 items-center justify-center pb-16">
-      <Illustration name="verify" size={170} />
-      <Typography
-        accessibilityRole="header"
-        className="mt-8 text-center text-[34px] uppercase leading-[34px] tracking-[-1px] text-ink"
-        style={DISPLAY}
-      >
-        Limits raised
-      </Typography>
-      <Typography
-        weight="500"
-        className="mt-3 max-w-[300px] text-center text-[15px] leading-[21px] text-foreground/60"
-      >
-        {"You're verified, so you can add and send much more naira each day."}
-      </Typography>
-    </View>
-  );
-}
-
 function Meters({
   limits,
   inReview,
+  verified,
 }: {
   limits: FiatLimits;
   inReview: boolean;
+  verified: boolean;
 }) {
   const cap = BigInt(limits.limitMinor);
   return (
@@ -177,7 +156,9 @@ function Meters({
       />
       {inReview ? <InReview /> : null}
       <Footnote>
-        Each counts the last 24 hours, so room comes back as the hours pass.
+        {verified
+          ? "You're verified. Each counts the last 24 hours, so room comes back as the hours pass."
+          : "Each counts the last 24 hours, so room comes back as the hours pass."}
       </Footnote>
     </View>
   );

@@ -456,6 +456,11 @@ export function useSendExecutor() {
           recipientMinor,
           "credit"
         );
+        if (quote.verification?.limitReached)
+          return {
+            status: "failed",
+            reason: "That's more than you can send to a bank today.",
+          };
         if (quote.verification?.verificationRequired)
           return { status: "verify" };
         const order = await apiClient.fiatCreateOrder(

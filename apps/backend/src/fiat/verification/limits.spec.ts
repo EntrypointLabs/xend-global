@@ -1,5 +1,5 @@
 import type { FiatOrder } from '../fiat.types';
-import { checkUnverifiedLimit, nairaMinorOf, usedNairaMinor } from './limits';
+import { checkNairaLimit, nairaMinorOf, usedNairaMinor } from './limits';
 import { providerFiatStatus } from '../fiat-state';
 
 const LIMIT = 5_000_000n; // ₦50,000 in kobo
@@ -23,13 +23,16 @@ function order(
   } as unknown as FiatOrder;
 }
 
-describe('unverified naira allowance', () => {
+const VERIFIED_LIMIT = 500_000_000n;
+
+describe('naira allowance', () => {
   it('allows an order of exactly the limit and refuses one kobo more', () => {
     const at = (amount: bigint) =>
-      checkUnverifiedLimit({
+      checkNairaLimit({
         amountMinor: amount,
         usedMinor: 0n,
-        limitMinor: LIMIT,
+        unverifiedLimitMinor: LIMIT,
+        verifiedLimitMinor: VERIFIED_LIMIT,
         verified: false,
       }).verificationRequired;
     expect(at(LIMIT)).toBe(false);
@@ -45,18 +48,20 @@ describe('unverified naira allowance', () => {
     );
     expect(used).toBe(4_000_000n);
     expect(
-      checkUnverifiedLimit({
+      checkNairaLimit({
         amountMinor: 1_000_000n,
         usedMinor: used,
-        limitMinor: LIMIT,
+        unverifiedLimitMinor: LIMIT,
+        verifiedLimitMinor: VERIFIED_LIMIT,
         verified: false,
       }).verificationRequired,
     ).toBe(false);
     expect(
-      checkUnverifiedLimit({
+      checkNairaLimit({
         amountMinor: 1_000_100n,
         usedMinor: used,
-        limitMinor: LIMIT,
+        unverifiedLimitMinor: LIMIT,
+        verifiedLimitMinor: VERIFIED_LIMIT,
         verified: false,
       }).verificationRequired,
     ).toBe(true);
@@ -89,10 +94,11 @@ describe('unverified naira allowance', () => {
     expect(usedNairaMinor(orders, since, 'receive')).toBe(LIMIT);
     expect(usedNairaMinor(orders, since, 'send')).toBe(2_000_000n);
     expect(
-      checkUnverifiedLimit({
+      checkNairaLimit({
         amountMinor: 3_000_000n,
         usedMinor: usedNairaMinor(orders, since, 'send'),
-        limitMinor: LIMIT,
+        unverifiedLimitMinor: LIMIT,
+        verifiedLimitMinor: VERIFIED_LIMIT,
         verified: false,
       }).verificationRequired,
     ).toBe(false);
@@ -100,13 +106,47 @@ describe('unverified naira allowance', () => {
 
   it('never asks a verified Consumer', () => {
     expect(
-      checkUnverifiedLimit({
+      checkNairaLimit({
         amountMinor: 100_000_000n,
         usedMinor: LIMIT,
-        limitMinor: LIMIT,
+        unverifiedLimitMinor: LIMIT,
+        verifiedLimitMinor: VERIFIED_LIMIT,
         verified: true,
       }).verificationRequired,
     ).toBe(false);
+  });
+
+  it('caps a verified Consumer at the verified limit, counted the same way', () => {
+    const check = (amount: bigint, used: bigint) =>
+      checkNairaLimit({
+        amountMinor: amount,
+        usedMinor: used,
+        unverifiedLimitMinor: LIMIT,
+        verifiedLimitMinor: VERIFIED_LIMIT,
+        verified: true,
+      });
+    expect(check(VERIFIED_LIMIT, 0n)).toMatchObject({
+      limitReached: false,
+      verificationRequired: false,
+      limitMinor: VERIFIED_LIMIT.toString(),
+    });
+    expect(check(VERIFIED_LIMIT + 1n, 0n).limitReached).toBe(true);
+    expect(check(1n, VERIFIED_LIMIT).limitReached).toBe(true);
+  });
+
+  it('tells an unverified Consumer when verifying would not be enough', () => {
+    const past = checkNairaLimit({
+      amountMinor: VERIFIED_LIMIT + 1n,
+      usedMinor: 0n,
+      unverifiedLimitMinor: LIMIT,
+      verifiedLimitMinor: VERIFIED_LIMIT,
+      verified: false,
+    });
+    expect(past).toMatchObject({
+      limitReached: true,
+      verificationRequired: false,
+      limitMinor: LIMIT.toString(),
+    });
   });
 
   it('reads the naira side of either direction', () => {

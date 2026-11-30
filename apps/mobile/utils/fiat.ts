@@ -39,6 +39,8 @@ const LimitCheckSchema = z.object({
   limitMinor: z.string().regex(/^\d+$/),
   usedMinor: z.string().regex(/^\d+$/),
   verificationRequired: z.boolean(),
+  /** Past even the verified cap: verifying would not help. */
+  limitReached: z.boolean().default(false),
 });
 export const FiatQuoteSchema = z.object({
   id: z.string(),
@@ -96,7 +98,11 @@ export const FiatOrderSchema = z.object({
 });
 export const FiatLimitsSchema = z.object({
   verified: z.boolean(),
+  /** The cap that applies now. */
   limitMinor: z.string().regex(/^\d+$/),
+  /** Both caps, so a screen can say what verifying unlocks. Older servers omit them. */
+  unverifiedLimitMinor: z.string().regex(/^\d+$/).optional(),
+  verifiedLimitMinor: z.string().regex(/^\d+$/).optional(),
   used: z.object({
     receive: z.string().regex(/^\d+$/),
     send: z.string().regex(/^\d+$/),
@@ -157,6 +163,25 @@ export function nairaAllowanceLeft(
   const left = BigInt(limits.limitMinor) - BigInt(limits.used[direction]);
   return left > 0n ? left : 0n;
 }
+export type NairaLimitState = "ok" | "verify" | "reached";
+
+/**
+ * Where an amount sits against the limits: within them, over the unverified
+ * cap but within what verifying unlocks, or past what anyone can move today.
+ */
+export function nairaLimitState(
+  limits: FiatLimits,
+  direction: FiatRoute["direction"],
+  amountMinor: bigint
+): NairaLimitState {
+  if (amountMinor <= nairaAllowanceLeft(limits, direction)) return "ok";
+  if (limits.verified) return "reached";
+  if (!limits.verifiedLimitMinor) return "verify";
+  const afterVerifying =
+    BigInt(limits.verifiedLimitMinor) - BigInt(limits.used[direction]);
+  return amountMinor <= afterVerifying ? "verify" : "reached";
+}
+
 /** Minor units as a plain decimal string, for sendCrypto and display. */
 export function minorToPlain(amountMinor: string, decimals: number): string {
   const digits = amountMinor.padStart(decimals + 1, "0");

@@ -110,7 +110,7 @@ export default function VerifyIdentityScreen() {
       <Result
         art="verify"
         title="You're verified"
-        body="Your naira limits are raised, so you can add and send well over ₦50,000 a day."
+        body="Your naira limits are raised, so you can add and send up to ₦5,000,000 a day."
         action={{ title: "Done", onPress: close }}
       />
     );
@@ -183,7 +183,7 @@ export default function VerifyIdentityScreen() {
         <View className="mt-7 gap-6">
           <Benefit
             icon="trending-up-outline"
-            title="Move more than ₦50,000 a day"
+            title="Move up to ₦5,000,000 a day"
             body="Without it, naira deposits and bank sends stop at ₦50,000 in any 24 hours."
           />
           <Benefit
