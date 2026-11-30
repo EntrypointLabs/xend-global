@@ -2060,6 +2060,25 @@ class BackendClient {
     return MyNameSchema.parse(raw);
   }
 
+  /** GET /names/:name (public): the Account a Prydd name pays. 404 when nobody holds it. */
+  async lookupPryddName(name: string): Promise<PryddName> {
+    if (SEED_DEMO) {
+      if (name === demoName?.name) return demoName;
+      if (name !== "tolu")
+        throw new ApiError("Name not found", 404, { code: "NAME_NOT_FOUND" });
+      return {
+        name,
+        snsName: null,
+        url: `https://${name}.prydd.co`,
+        address: "DemoTo1u1111111111111111111111111111111111",
+      };
+    }
+    const raw = await this.request<unknown>(
+      `/names/${encodeURIComponent(name)}`
+    );
+    return PryddNameSchema.parse(raw);
+  }
+
   /** GET /names/availability: whether `name` can be claimed, and if not why. */
   async checkNameAvailability(name: string): Promise<NameAvailability> {
     if (SEED_DEMO) return { name, available: true };
@@ -2080,7 +2099,7 @@ class BackendClient {
       await new Promise((resolve) => setTimeout(resolve, 600));
       demoName = {
         name,
-        snsName: `${name}.prydd.sns`,
+        snsName: null,
         url: `https://${name}.prydd.co`,
         address: "DemoVau1t1111111111111111111111111111111111",
       };

@@ -20,12 +20,8 @@ import {
 } from "@gorhom/bottom-sheet";
 import { truncateAddress } from "@/utils/helper";
 import { TextInput } from "react-native-gesture-handler";
-import {
-  NameLookupError,
-  isPublicKey,
-  isRecipientName,
-  resolveRecipientName,
-} from "@/utils/solana";
+import { NameLookupError, isPublicKey, isRecipientName } from "@/utils/solana";
+import { resolveSendName } from "@/utils/pryddNames";
 import { cn } from "@/utils/cn";
 import { useQuery } from "@tanstack/react-query";
 import { useDebounce } from "@/hooks/useDebounce";
@@ -73,7 +69,7 @@ export default memo(function RecipientStep({
     error: resolveError,
   } = useQuery({
     queryKey: ["resolve-solana-name", debouncedRecipient],
-    queryFn: () => resolveRecipientName(debouncedRecipient),
+    queryFn: () => resolveSendName(debouncedRecipient),
     enabled: Boolean(
       debouncedRecipient && !isPublicKey(debouncedRecipient) && isSns
     ),
@@ -114,7 +110,8 @@ export default memo(function RecipientStep({
     if (debouncedRecipient.length === 0) {
       return {
         isValid: true,
-        label: "Enter a Solana address or a .sns, .sol or .solana name",
+        label:
+          "Enter a Prydd name, a Solana address, or a .sns or .solana name",
       };
     }
 
@@ -169,7 +166,8 @@ export default memo(function RecipientStep({
       }
       return {
         isValid: true,
-        label: "Enter a Solana address or a .sns, .sol or .solana name",
+        label:
+          "Enter a Prydd name, a Solana address, or a .sns or .solana name",
       };
     }
 

@@ -6,7 +6,8 @@ import { z } from "zod";
  */
 export const PryddNameSchema = z.object({
   name: z.string(),
-  snsName: z.string(),
+  /** Null while names are Prydd usernames and not minted on-chain. */
+  snsName: z.string().nullable(),
   url: z.string(),
   address: z.string(),
 });

@@ -22,11 +22,11 @@ export const RELEASE_HOLD_MS = 30 * 24 * 60 * 60 * 1000;
 export interface PryddName {
   /** `tolu` */
   name: string;
-  /** `tolu.prydd.sns` */
-  snsName: string;
+  /** `tolu.prydd.sns`, or null while names are not minted on-chain. */
+  snsName: string | null;
   /** `https://tolu.prydd.co` */
   url: string;
-  /** What `tolu.prydd.sns` resolves to: the Consumer's vault. */
+  /** The Consumer's vault: where payments to the name go. */
   address: string;
 }
 
@@ -42,30 +42,45 @@ export class NamesService {
     @Inject(NAMES_STORE) private readonly store: NamesStore,
     @Inject(NAMES_CHAIN) private readonly chain: NamesChain,
     private readonly webHost: string = 'prydd.co',
+    /**
+     * Whether claiming also mints `<name>.prydd.sns`. Off, a name is a Prydd
+     * name kept in our table: `tolu` in the app and `tolu.prydd.co` on the
+     * web, with no chain call and no rent. The on-chain path stays for later.
+     */
+    private readonly onChain: boolean = true,
   ) {}
 
   describe(name: string, address: string): PryddName {
     return {
       name,
-      snsName: `${name}.${this.chain.parent}.sns`,
+      snsName: this.onChain ? `${name}.${this.chain.parent}.sns` : null,
       url: `https://${name}.${this.webHost}`,
       address,
     };
   }
 
-  /** What anyone sees for a name: read from the chain, never from our table. */
+  /**
+   * What anyone sees for a name. On-chain, read from the chain and never from
+   * our table; while minting is paused, from our table.
+   */
   async lookup(input: string): Promise<PryddName | null> {
     const name = normalizeName(input);
     // Anything that is not a DNS label cannot be a subdomain; skip the RPC.
     if (!/^[a-z0-9-]{1,63}$/.test(name)) return null;
+    if (!this.onChain) {
+      const row = await this.store.liveForName(name);
+      return row && row.status === 'active'
+        ? this.describe(row.name, row.ownerAddress)
+        : null;
+    }
     const owner = await this.chain.ownerOf(name);
     if (!owner || owner === this.chain.authorityAddress) return null;
     return this.describe(name, owner);
   }
 
-  /** Whether a name can be claimed now: false until the names authority is set. */
+  /** Whether a name can be claimed now: on-chain, only once the names authority is set. */
   get claimsOpen(): boolean {
-    return this.chain.canWrite;
+    return !this.onChain || this.chain.canWrite;
   }
 
   async mine(userId: string): Promise<PryddName | null> {
@@ -96,7 +111,7 @@ export class NamesService {
     const name = normalizeName(input);
     const rejection = checkName(name);
     if (rejection) throw new NameInvalidError(rejection);
-    if (!this.chain.canWrite) throw new NamesUnavailableError();
+    if (!this.claimsOpen) throw new NamesUnavailableError();
 
     const vault = await this.store.vaultOf(userId);
     if (!vault) throw new NameNeedsAccountError();
@@ -113,6 +128,14 @@ export class NamesService {
       });
       // Another claim of theirs landed between the check above and here.
       if (!row) throw new NameAlreadyHeldError();
+
+      if (!this.onChain) {
+        await this.store.markActive(row.id, null);
+        this.logger.log(
+          `names.claimed name=${name} user_id=${userId} onchain=false`,
+        );
+        return this.describe(name, vault);
+      }
 
       let signature: string | null;
       try {
@@ -150,6 +173,15 @@ export class NamesService {
   async release(userId: string, now = new Date()): Promise<void> {
     const held = await this.store.liveForUser(userId);
     if (!held) throw new NameNotHeldError();
+    if (!this.onChain) {
+      await this.store.oneAtATime(held.name, () =>
+        this.store.markReleased(held.id, null, now),
+      );
+      this.logger.log(
+        `names.released name=${held.name} user_id=${userId} onchain=false`,
+      );
+      return;
+    }
     if (!this.chain.canWrite) throw new NamesUnavailableError();
 
     await this.store.oneAtATime(held.name, async () => {
@@ -186,6 +218,7 @@ export class NamesService {
       new Date(now.getTime() - RELEASE_HOLD_MS),
     );
     if (released && released.userId !== userId) return true;
+    if (!this.onChain) return false;
     // Anything already on-chain under the parent that we did not record.
     const owner = await this.chain.ownerOf(name);
     return owner !== null;

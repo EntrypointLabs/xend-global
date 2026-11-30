@@ -99,7 +99,7 @@ A `*.sns` or `*.sol` name (Solana Name Service; the same registry, renamed from 
 _Avoid_: domain, handle, username, ENS
 
 **Prydd Name**:
-The public name a **Consumer** chooses, opt-in, e.g. `tolu`. It is two things at once: `tolu.prydd.sns`, an **SNS Name** owned by their **Account**'s vault so that any wallet resolves it to their **Address**, and `tolu.prydd.co`, a public card showing that **Address**. One per **Account**. Choosing one makes the **Address**, and with it the **Balance** and payments on Solana, public, and the app says so before it is made. Prydd owns `prydd.sns` and can take a name back. It is how a **Consumer** appears by name on the referral leaderboard; without one they appear anonymously. See ADR 0043.
+The public name a **Consumer** chooses, opt-in, e.g. `tolu`. Others on Prydd send to it by name (`tolu`, `@tolu` or `tolu.prydd.co` in Send), and `tolu.prydd.co` is a public card showing their **Address**. Prydd keeps the record, so a name resolves only through Prydd. One per **Account**. Choosing one makes the **Address**, and with it the **Balance** and payments on Solana, public, and the app says so before it is made. Prydd can take a name back, and closing the **Account** releases it. It is how a **Consumer** appears by name on the referral leaderboard; without one they appear anonymously. Minting it on-chain as `tolu.prydd.sns`, so any wallet resolves it, is built but paused (`PRYDD_NAMES_ONCHAIN`). See ADR 0043.
 _Avoid_: username, handle, display name, tag
 
 **Contact**:

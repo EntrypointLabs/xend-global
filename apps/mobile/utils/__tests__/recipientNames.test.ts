@@ -2,7 +2,7 @@ import { createHash } from "crypto";
 import { Connection, PublicKey } from "@solana/web3.js";
 
 import { isAllDomainsName, resolveAllDomainsName } from "@/utils/allDomains";
-import { isRecipientName, snsLabel } from "@/utils/solana";
+import { isRecipientName, pryddNameLabel, snsLabel } from "@/utils/solana";
 
 jest.mock("expo-crypto", () => ({
   CryptoDigestAlgorithm: { SHA256: "SHA-256" },
@@ -18,12 +18,36 @@ describe("isRecipientName", () => {
     "bonfida.sol",
     "head.solana",
     " Tolu.SNS ",
+    "tolu",
+    "@Tolu",
+    "tolu.prydd.co",
+    "https://tolu.prydd.co/",
   ])("accepts %s", (name) => expect(isRecipientName(name)).toBe(true));
 
-  it.each(["tolu", "tolu.abc", "tolu.sns.xyz", "a b.sns", ""])(
+  it.each(["tolu.abc", "tolu.sns.xyz", "a b.sns", "", "to", "Tolu"])(
     "rejects %s",
     (name) => expect(isRecipientName(name)).toBe(false)
   );
+});
+
+describe("pryddNameLabel", () => {
+  it.each([
+    ["tolu", "tolu"],
+    ["@Ada-O", "ada-o"],
+    ["ADA-O.prydd.co", "ada-o"],
+    ["https://kemi.prydd.co", "kemi"],
+  ])("reads %s as %s", (input, label) =>
+    expect(pryddNameLabel(input)).toBe(label)
+  );
+
+  it.each([
+    "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+    "7xKXtg",
+    "-tolu",
+    "tolu-",
+    "tolu.prydd.com",
+    "evil.com/tolu.prydd.co",
+  ])("ignores %s", (input) => expect(pryddNameLabel(input)).toBeNull());
 });
 
 describe("snsLabel", () => {

@@ -327,3 +327,68 @@ describe('NamesService', () => {
     });
   });
 });
+
+describe('NamesService with minting paused', () => {
+  let store: MemoryStore;
+  let chain: MemoryChain;
+  let service: NamesService;
+  let claimSpy: jest.SpyInstance;
+  let releaseSpy: jest.SpyInstance;
+  let ownerOfSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    store = new MemoryStore();
+    chain = new MemoryChain();
+    // No names authority: nothing may reach the chain.
+    chain.canWrite = false;
+    claimSpy = jest.spyOn(chain, 'claim');
+    releaseSpy = jest.spyOn(chain, 'release');
+    ownerOfSpy = jest.spyOn(chain, 'ownerOf');
+    service = new NamesService(store, chain, 'prydd.co', false);
+    store.vaults.set('tolu-user', 'VaultTolu');
+    store.vaults.set('ada-user', 'VaultAda');
+  });
+
+  it('claims without a names key and never touches the chain', async () => {
+    expect(service.claimsOpen).toBe(true);
+    await expect(service.claim('tolu-user', 'Tolu', T0)).resolves.toEqual({
+      name: 'tolu',
+      snsName: null,
+      url: 'https://tolu.prydd.co',
+      address: 'VaultTolu',
+    });
+    expect(await service.mine('tolu-user')).toEqual(
+      expect.objectContaining({ name: 'tolu', address: 'VaultTolu' }),
+    );
+    expect(claimSpy).not.toHaveBeenCalled();
+    expect(ownerOfSpy).not.toHaveBeenCalled();
+  });
+
+  it('looks names up in our table, so Send can resolve tolu', async () => {
+    await service.claim('tolu-user', 'tolu', T0);
+    await expect(service.lookup('TOLU')).resolves.toEqual(
+      expect.objectContaining({ address: 'VaultTolu' }),
+    );
+    await expect(service.lookup('nobody')).resolves.toBeNull();
+    expect(ownerOfSpy).not.toHaveBeenCalled();
+  });
+
+  it('keeps one name per person and per Account', async () => {
+    await service.claim('tolu-user', 'tolu', T0);
+    await expect(
+      service.claim('ada-user', 'tolu', after(1000)),
+    ).rejects.toBeInstanceOf(NameTakenError);
+  });
+
+  it('releases without the chain and holds the name back from others', async () => {
+    await service.claim('tolu-user', 'tolu', T0);
+    await service.releaseIfHeld('tolu-user', after(1000));
+    expect(await service.mine('tolu-user')).toBeNull();
+    expect(await service.lookup('tolu')).toBeNull();
+    expect(releaseSpy).not.toHaveBeenCalled();
+    await expect(
+      service.claim('ada-user', 'tolu', after(2000)),
+    ).rejects.toBeInstanceOf(NameTakenError);
+  });
+});

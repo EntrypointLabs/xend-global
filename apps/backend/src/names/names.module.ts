@@ -21,6 +21,7 @@ import { DrizzleNamesStore, NAMES_STORE, type NamesStore } from './names.store';
           store,
           chain,
           config.get<string>('PRYDD_NAMES_WEB_HOST') ?? 'prydd.co',
+          config.get<boolean>('PRYDD_NAMES_ONCHAIN') === true,
         ),
       inject: [NAMES_STORE, NAMES_CHAIN, ConfigService],
     },

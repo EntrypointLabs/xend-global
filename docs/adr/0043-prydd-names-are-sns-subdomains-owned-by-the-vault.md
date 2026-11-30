@@ -70,3 +70,9 @@ Chosen option: **"The vault owns the subdomain"**, because it resolves natively 
 - `apps/backend/scripts/names-devnet.ts` (register the devnet parent; claim, resolve and release by hand)
 - `prydd-website`: `proxy.ts`, `lib/names.ts`, `app/name/[name]/`
 - `apps/mobile/app/(tabs)/settings/name.tsx`
+
+## Amendment, 2026-11-30: minting paused
+
+Most wallets do not resolve SNS names yet, so a `tolu.prydd.sns` subdomain would cost rent for every name with little use. The product owner chose to launch Prydd Names as names kept by Prydd: `tolu` (or `@tolu`, or `tolu.prydd.co`) resolves in Send through `GET /names/:name`, and `tolu.prydd.co` stays the public card. Nothing is written on-chain and no names authority is needed.
+
+The on-chain path described above is kept, not removed, behind `PRYDD_NAMES_ONCHAIN` (default off). Turning it on later can mint names for Consumers who choose to, for example from a button on their name page. Names claimed while it is off have no subdomain; minting them is a later step this amendment does not design.

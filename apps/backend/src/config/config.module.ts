@@ -324,6 +324,8 @@ export const USDC_MINT_BY_CLUSTER = {
         PRYDD_NAMES_RPC_URL: Joi.string().uri().optional().allow(''),
         // Where a name's public card lives: https://<name>.<host>.
         PRYDD_NAMES_WEB_HOST: Joi.string().default('prydd.co'),
+        // Mint <name>.prydd.sns on claim. Off: names are kept by Prydd only.
+        PRYDD_NAMES_ONCHAIN: Joi.boolean().default(false),
         // Fee-payer relayer deployable (internal network only). Optional:
         // nothing on the payment path calls it since settlement moved to the
         // Spend path (ADR 0026), so its client tolerates absent config and

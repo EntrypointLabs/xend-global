@@ -58,12 +58,31 @@ const NOT_FOUND_TYPES: string[] = [
   ErrorType.CouldNotFindNftOwner,
 ];
 
+const PRYDD_LABEL = "([a-z0-9](?:[a-z0-9-]{1,18}[a-z0-9]))";
+
 /**
- * The names Send accepts: SNS names ending `.sns` or `.sol`, and AllDomains
- * names ending `.solana`. Anything else is treated as an address.
+ * The Prydd name in `@tolu`, `tolu.prydd.co` (with or without https://) or a
+ * bare `tolu`, or null. A bare name must be lowercase: wallet addresses are
+ * base58 with capitals, so a half-typed address is never taken for a name.
+ */
+export function pryddNameLabel(text: string): string | null {
+  const t = text.trim();
+  const match =
+    new RegExp(`^@${PRYDD_LABEL}$`, "i").exec(t) ??
+    new RegExp(`^(?:https?://)?${PRYDD_LABEL}\\.prydd\\.co/?$`, "i").exec(t) ??
+    new RegExp(`^${PRYDD_LABEL}$`).exec(t);
+  return match ? match[1].toLowerCase() : null;
+}
+
+/**
+ * The names Send accepts: Prydd names, SNS names ending `.sns` or `.sol`, and
+ * AllDomains names ending `.solana`. Anything else is treated as an address.
  */
 export function isRecipientName(text: string): boolean {
-  return /^[^\s]+\.(sns|sol|solana)$/i.test(text.trim());
+  return (
+    pryddNameLabel(text) !== null ||
+    /^[^\s]+\.(sns|sol|solana)$/i.test(text.trim())
+  );
 }
 
 /**
