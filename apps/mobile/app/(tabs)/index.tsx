@@ -145,26 +145,32 @@ function HomeScreenContent() {
 
   // A send link (prydd.co/send/<name>) opens Send on the amount step, with the
   // name already looked up.
+  const sendLinkSeq = useRef(0);
   useEffect(() => {
     const open = () => {
       const name = takeSendLink();
       if (!name) return;
+      // Only the newest link may open Send: an older lookup that finishes
+      // late must not swap the recipient under the Consumer.
+      const seq = ++sendLinkSeq.current;
       resolveSendName(name)
-        .then((address) =>
+        .then((address) => {
+          if (seq !== sendLinkSeq.current) return;
           gateSend(() => {
             setSendMode("crypto");
             setLinkRecipient({ address, label: name });
             sendFlowModalRef.current?.present();
-          })
-        )
-        .catch((err) =>
+          });
+        })
+        .catch((err) => {
+          if (seq !== sendLinkSeq.current) return;
           Alert.alert(
             "Couldn't open Send",
             err instanceof NameLookupError
               ? err.message
               : "Try again in a moment."
-          )
-        );
+          );
+        });
     };
     open();
     return onSendLink(open);
