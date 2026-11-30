@@ -238,7 +238,14 @@ export class FiatVerificationService {
     await this.db.client
       .update(fiatVerifications)
       .set({ status: 'NOT_STARTED', sessionId: null, updatedAt: new Date() })
-      .where(eq(fiatVerifications.userId, row.userId));
+      .where(
+        // A late 404 for an old session must not clear one started since.
+        and(
+          eq(fiatVerifications.userId, row.userId),
+          eq(fiatVerifications.sessionId, row.sessionId ?? ''),
+          eq(fiatVerifications.status, 'OTP_SENT'),
+        ),
+      );
     return new FiatError(
       'CODE_EXPIRED',
       'That code has expired. Enter your BVN again to get a new one.',
