@@ -1,19 +1,40 @@
-import { Injectable } from '@nestjs/common';
-import { and, eq, asc, gt } from 'drizzle-orm';
-import { Connection, type VersionedTransactionResponse } from '@solana/web3.js';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { and, eq, asc, desc, gt, gte, lte, sql } from 'drizzle-orm';
 import {
-  EARN_PROVIDERS,
+  Connection,
+  PublicKey,
+  type VersionedTransactionResponse,
+} from '@solana/web3.js';
+import {
+  associatedTokenAddress,
+  earnAsset,
+  earnAssetByMint,
   type EarnProviderId,
-  EARN_USDC,
 } from '@prydd/smart-account';
 import { DbService } from '../db/db.service';
-import { earnOperations } from '../db/schema';
+import { earnOperations, earnPositionSnapshots } from '../db/schema';
+import {
+  TOKEN_PRICE_PROVIDER,
+  type TokenPriceProvider,
+} from '../prices/token-price.interface';
+import { usdValueOf } from '../prices/usd-value';
+import {
+  positionKey,
+  providerEarnings,
+  weekAgoDay,
+  type EarnBaseline,
+  type EarnPositionKey,
+  type EarnSnapshot,
+  type ProviderEarnings,
+} from './earn-history';
+const WRAPPED_SOL = 'So11111111111111111111111111111111111111112';
 export const EARN_RECORDS = Symbol('EarnRecords');
 export interface EarnPending {
   userId: string;
   signature: string;
   vault: string;
   provider: EarnProviderId;
+  mint: string;
   action: 'deposit' | 'redeem';
   wire: string;
   messageHash: string;
@@ -33,28 +54,70 @@ export interface EarnRecords {
   } | null>;
   pending(record: EarnPending): Promise<void>;
   reconcile(userId: string, rpc: Connection): Promise<void>;
+  /** Each position's income, in that position's asset base units. */
   earnings(
     userId: string,
-    positions: Record<EarnProviderId, { shares: bigint; value: bigint }>,
-  ): Promise<{
-    lifetimeMinor: string | null;
-    lastSevenDaysMinor: string | null;
-  }>;
+    positions: (EarnPositionKey & { shares: bigint; value: bigint })[],
+  ): Promise<(EarnPositionKey & ProviderEarnings)[]>;
+  /** `positionKey`s that already have a snapshot. */
+  positionsWithHistory(userId: string): Promise<Set<string>>;
+  recordSnapshots(
+    userId: string,
+    day: string,
+    snapshots: EarnSnapshot[],
+  ): Promise<void>;
+  snapshots(
+    userId: string,
+    key: EarnPositionKey,
+    fromDay: string | null,
+  ): Promise<{ day: string; valueMinor: string; netDepositedMinor: string }[]>;
+  usersWithEarn(): Promise<string[]>;
 }
+/**
+ * The vault's change in the lent asset and in its receipt shares.
+ *
+ * Native SOL is wrapped and unwrapped inside the same transaction, so for SOL
+ * the vault's holding is its own lamports plus every lamport in its
+ * wrapped-SOL account, rent included. Closing that account moves its rent to
+ * the vault, and counting both sides keeps that rent out of the deposit.
+ */
 export function earnDeltas(
   tx: VersionedTransactionResponse,
   vault: string,
   receipt: string,
+  mint: string,
 ): { cash: bigint; shares: bigint } | null {
   if (!tx.meta || tx.meta.err) return null;
-  const sum = (rows: typeof tx.meta.preTokenBalances, mint: string) =>
+  const sum = (rows: typeof tx.meta.preTokenBalances, m: string) =>
     (rows ?? [])
-      .filter((r) => r.owner === vault && r.mint === mint)
+      .filter((r) => r.owner === vault && r.mint === m)
       .reduce((n, row) => n + BigInt(row.uiTokenAmount.amount), 0n);
+  let cash: bigint;
+  if (mint === WRAPPED_SOL) {
+    const keys = tx.transaction.message
+      .getAccountKeys({ accountKeysFromLookups: tx.meta.loadedAddresses })
+      .keySegments()
+      .flat()
+      .map((k) => k.toBase58());
+    const index = keys.indexOf(vault);
+    if (index < 0) return null;
+    const wrapped = keys.indexOf(
+      associatedTokenAddress(
+        new PublicKey(vault),
+        new PublicKey(WRAPPED_SOL),
+        earnAsset('jupiter', 'SOL').tokenProgram,
+      ).toBase58(),
+    );
+    const lamports = (i: number) =>
+      i < 0 ? 0n : BigInt(tx.meta!.postBalances[i] - tx.meta!.preBalances[i]);
+    cash = lamports(index) + lamports(wrapped);
+  } else {
+    cash =
+      sum(tx.meta.postTokenBalances, mint) -
+      sum(tx.meta.preTokenBalances, mint);
+  }
   return {
-    cash:
-      sum(tx.meta.postTokenBalances, EARN_USDC.toBase58()) -
-      sum(tx.meta.preTokenBalances, EARN_USDC.toBase58()),
+    cash,
     shares:
       sum(tx.meta.postTokenBalances, receipt) -
       sum(tx.meta.preTokenBalances, receipt),
@@ -62,7 +125,27 @@ export function earnDeltas(
 }
 @Injectable()
 export class DrizzleEarnRecords implements EarnRecords {
-  constructor(private readonly db: DbService) {}
+  constructor(
+    private readonly db: DbService,
+    @Optional()
+    @Inject(TOKEN_PRICE_PROVIDER)
+    private readonly prices?: TokenPriceProvider,
+  ) {}
+  /** Frozen at confirmation, like a transfer's value, so Activity never reprices it. */
+  private async usdValue(mint: string, amount: bigint): Promise<string | null> {
+    const asset = earnAssetByMint(mint);
+    if (!this.prices || !asset) return null;
+    try {
+      return await usdValueOf(
+        this.prices,
+        mint,
+        amount < 0n ? -amount : amount,
+        earnAsset('jupiter', asset).decimals,
+      );
+    } catch {
+      return null;
+    }
+  }
   async recover(userId: string, messageHash: string) {
     const [row] = await this.db.client
       .select()
@@ -114,10 +197,13 @@ export class DrizzleEarnRecords implements EarnRecords {
                 .where(eq(earnOperations.signature, row.signature));
               return;
             }
+            const asset = earnAssetByMint(row.mint);
+            if (!asset) return;
             const delta = earnDeltas(
               tx,
               row.vault,
-              EARN_PROVIDERS[row.provider].receipt,
+              earnAsset(row.provider, asset).receipt.toBase58(),
+              row.mint,
             );
             if (!delta || !tx.blockTime) return;
             if (
@@ -134,6 +220,7 @@ export class DrizzleEarnRecords implements EarnRecords {
                 wire: null,
                 cashDeltaRaw: delta.cash.toString(),
                 shareDeltaRaw: delta.shares.toString(),
+                usdValue: await this.usdValue(row.mint, delta.cash),
                 confirmedAt: new Date(tx.blockTime * 1000),
               })
               .where(eq(earnOperations.signature, row.signature));
@@ -147,41 +234,137 @@ export class DrizzleEarnRecords implements EarnRecords {
   }
   async earnings(
     userId: string,
-    positions: Record<EarnProviderId, { shares: bigint; value: bigint }>,
+    positions: (EarnPositionKey & { shares: bigint; value: bigint })[],
   ) {
-    const rows = await this.db.client
-      .select()
-      .from(earnOperations)
-      .where(eq(earnOperations.userId, userId));
-    let lifetime = 0n;
-    let recentOnly = true;
-    for (const provider of ['kamino', 'jupiter'] as const) {
-      const confirmed = rows.filter(
-        (r) => r.provider === provider && r.status === 'confirmed',
-      );
-      const recorded = confirmed.reduce(
-        (n, r) => n + BigInt(r.shareDeltaRaw ?? '0'),
-        0n,
-      );
-      if (recorded !== positions[provider].shares)
-        return { lifetimeMinor: null, lastSevenDaysMinor: null };
-      lifetime +=
-        positions[provider].value +
-        confirmed.reduce((n, r) => n + BigInt(r.cashDeltaRaw ?? '0'), 0n);
-      if (
-        confirmed.some(
-          (r) =>
-            !r.confirmedAt ||
-            r.confirmedAt.getTime() < Date.now() - 7 * 86400000,
-        )
-      )
-        recentOnly = false;
-    }
-    // Once the position predates this window, a historic price/snapshot is
-    // necessary. Do not present lifetime income as seven-day income.
-    return {
-      lifetimeMinor: lifetime.toString(),
-      lastSevenDaysMinor: recentOnly ? lifetime.toString() : null,
+    const now = Date.now();
+    const [rows, baselines] = await Promise.all([
+      this.db.client
+        .select()
+        .from(earnOperations)
+        .where(eq(earnOperations.userId, userId)),
+      this.baselines(userId, weekAgoDay(now)),
+    ]);
+    return positions.map((p) => ({
+      provider: p.provider,
+      mint: p.mint,
+      ...providerEarnings(
+        rows,
+        p,
+        p,
+        now,
+        baselines.get(positionKey(p)) ?? { weekAgo: null, earliest: null },
+      ),
+    }));
+  }
+  private async baselines(
+    userId: string,
+    weekAgo: string,
+  ): Promise<Map<string, EarnBaseline>> {
+    const columns = {
+      provider: earnPositionSnapshots.provider,
+      mint: earnPositionSnapshots.mint,
+      day: earnPositionSnapshots.day,
+      valueMinor: earnPositionSnapshots.valueMinor,
+      netDepositedMinor: earnPositionSnapshots.netDepositedMinor,
     };
+    const distinct = [
+      earnPositionSnapshots.provider,
+      earnPositionSnapshots.mint,
+    ];
+    const [weekAgoRows, earliestRows] = await Promise.all([
+      this.db.client
+        .selectDistinctOn(distinct, columns)
+        .from(earnPositionSnapshots)
+        .where(
+          and(
+            eq(earnPositionSnapshots.userId, userId),
+            lte(earnPositionSnapshots.day, weekAgo),
+          ),
+        )
+        .orderBy(...distinct, desc(earnPositionSnapshots.day)),
+      this.db.client
+        .selectDistinctOn(distinct, columns)
+        .from(earnPositionSnapshots)
+        .where(eq(earnPositionSnapshots.userId, userId))
+        .orderBy(...distinct, asc(earnPositionSnapshots.day)),
+    ]);
+    const row = (r: (typeof weekAgoRows)[number]) => ({
+      day: r.day,
+      valueMinor: r.valueMinor,
+      netDepositedMinor: r.netDepositedMinor,
+    });
+    const out = new Map<string, EarnBaseline>();
+    for (const r of earliestRows)
+      out.set(positionKey(r), { weekAgo: null, earliest: row(r) });
+    for (const r of weekAgoRows) {
+      const key = positionKey(r);
+      out.set(key, {
+        earliest: out.get(key)?.earliest ?? null,
+        weekAgo: row(r),
+      });
+    }
+    return out;
+  }
+  async positionsWithHistory(userId: string) {
+    const rows = await this.db.client
+      .selectDistinct({
+        provider: earnPositionSnapshots.provider,
+        mint: earnPositionSnapshots.mint,
+      })
+      .from(earnPositionSnapshots)
+      .where(eq(earnPositionSnapshots.userId, userId));
+    return new Set(rows.map(positionKey));
+  }
+  async recordSnapshots(
+    userId: string,
+    day: string,
+    snapshots: EarnSnapshot[],
+  ) {
+    if (!snapshots.length) return;
+    await this.db.client
+      .insert(earnPositionSnapshots)
+      .values(snapshots.map((s) => ({ ...s, userId, day })))
+      .onConflictDoUpdate({
+        target: [
+          earnPositionSnapshots.userId,
+          earnPositionSnapshots.provider,
+          earnPositionSnapshots.mint,
+          earnPositionSnapshots.day,
+        ],
+        set: {
+          valueMinor: sql`excluded.value_minor`,
+          netDepositedMinor: sql`excluded.net_deposited_minor`,
+          updatedAt: sql`now()`,
+        },
+      });
+  }
+  async snapshots(
+    userId: string,
+    key: EarnPositionKey,
+    fromDay: string | null,
+  ) {
+    return this.db.client
+      .select({
+        day: earnPositionSnapshots.day,
+        valueMinor: earnPositionSnapshots.valueMinor,
+        netDepositedMinor: earnPositionSnapshots.netDepositedMinor,
+      })
+      .from(earnPositionSnapshots)
+      .where(
+        and(
+          eq(earnPositionSnapshots.userId, userId),
+          eq(earnPositionSnapshots.provider, key.provider),
+          eq(earnPositionSnapshots.mint, key.mint),
+          fromDay ? gte(earnPositionSnapshots.day, fromDay) : undefined,
+        ),
+      )
+      .orderBy(asc(earnPositionSnapshots.day));
+  }
+  async usersWithEarn() {
+    const rows = await this.db.client
+      .selectDistinct({ userId: earnOperations.userId })
+      .from(earnOperations)
+      .where(eq(earnOperations.status, 'confirmed'));
+    return rows.map((r) => r.userId);
   }
 }

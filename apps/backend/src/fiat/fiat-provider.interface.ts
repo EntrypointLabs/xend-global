@@ -105,8 +105,8 @@ export interface FiatProvider {
     fields: Record<string, string>;
     /** Server-resolved Squads vault, never a caller-supplied destination. */
     destinationAddress: string;
-    /** The provider's verified-customer id, sent only when the order needs it. */
-    customerId?: string;
+    /** The id the provider verified the Consumer under, sent only once verified. */
+    externalUserId?: string;
     webhookUrl?: string;
   }): Promise<ProviderFiatOrder>;
   /** Null when the provider has no record of the reference. */

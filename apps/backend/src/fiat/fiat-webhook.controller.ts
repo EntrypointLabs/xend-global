@@ -74,17 +74,12 @@ export class FiatWebhookController {
     if (!req.rawBody)
       throw new HttpException('no body', HttpStatus.BAD_REQUEST);
     const body = parse(req.rawBody);
-    const customerId =
-      typeof body.customerId === 'string' ? body.customerId : null;
     const externalUserId =
       typeof body.externalUserId === 'string' ? body.externalUserId : null;
-    if (body.event !== 'kyc.status_changed' || !customerId || !externalUserId) {
+    if (body.event !== 'kyc.status_changed' || !externalUserId) {
       return { ok: true, skipped: true };
     }
-    const applied = await this.verification.applyHook({
-      externalUserId,
-      customerId,
-    });
+    const applied = await this.verification.applyHook({ externalUserId });
     return { ok: true, ...(applied ? {} : { skipped: true }) };
   }
 

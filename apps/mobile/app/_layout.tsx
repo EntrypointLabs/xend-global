@@ -145,6 +145,8 @@ const FULL_SCREEN_ROUTES = [
   "add-naira",
   "verify-identity",
   "naira-limits",
+  "earn/[provider]",
+  "token/[mint]",
 ] as const;
 
 const SLIDE_OVER = {

@@ -1,5 +1,9 @@
 import {
   EarnCatalogSchema,
+  TokenOverviewSchema,
+  type TokenRange,
+  EarnHistorySchema,
+  type EarnRange,
   EarnQuoteSchema,
   EarnPreparedSchema,
   type EarnProvider,
@@ -692,6 +696,22 @@ export const TransferRowSchema = z.object({
       pay: SwapSideSchema,
       receive: SwapSideSchema,
       venues: z.array(z.string()),
+    })
+    .optional()
+    .catch(undefined),
+  /**
+   * The Earn deposit or withdrawal this row was one leg of, on every leg.
+   * `amountRaw` is the lent asset moved, in `mint`'s base units, always
+   * positive. Rows from before Earn lent more than USDC carry no mint.
+   */
+  earn: z
+    .object({
+      provider: z.enum(["kamino", "jupiter"]),
+      mint: z.string().optional(),
+      action: z.enum(["deposit", "redeem"]),
+      amountRaw: z.string(),
+      /** USD value of `amountRaw` at confirmation. Absent from older servers. */
+      usdValue: z.string().nullish(),
     })
     .optional()
     .catch(undefined),
@@ -2088,17 +2108,40 @@ class BackendClient {
       await this.request<unknown>("/earn", { auth: true })
     );
   }
+  async getTokenOverview(mint: string, range: TokenRange) {
+    return TokenOverviewSchema.parse(
+      await this.request<unknown>(
+        `/tokens/${encodeURIComponent(mint)}/overview?range=${range}`,
+        { auth: true }
+      )
+    );
+  }
+  async getEarnHistory(provider: EarnProvider, range: EarnRange) {
+    return EarnHistorySchema.parse(
+      await this.request<unknown>(
+        `/earn/history?provider=${provider}&range=${range}`,
+        { auth: true }
+      )
+    );
+  }
   async quoteEarn(
     provider: EarnProvider,
     action: EarnAction,
     amountMinor: string,
-    withdrawAll = false
+    withdrawAll = false,
+    mint?: string
   ) {
     return EarnQuoteSchema.parse(
       await this.request<unknown>("/earn/quote", {
         auth: true,
         method: "POST",
-        body: JSON.stringify({ provider, action, amountMinor, withdrawAll }),
+        body: JSON.stringify({
+          provider,
+          action,
+          amountMinor,
+          withdrawAll,
+          ...(mint ? { mint } : {}),
+        }),
       })
     );
   }

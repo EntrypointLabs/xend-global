@@ -7,14 +7,17 @@ import { Buffer } from "buffer";
 import { PublicKey, VersionedTransaction } from "@solana/web3.js";
 import {
   checkEarnMessage,
-  EARN_PROVIDERS,
+  earnAsset,
+  earnAssetByMint,
   TOKEN_PROGRAM_ID,
+  WRAPPED_SOL_MINT,
   associatedTokenAddress,
   decodeAllowedPrograms,
   derivePolicyAddress,
   deriveVaultAddress,
   readEarnExchangeRate,
   readEarnForwarderCode,
+  reviewedCodeHashes,
   depositShares,
   sharesValue,
   sharesForValue,
@@ -28,6 +31,7 @@ import { SIGN_PROMPT } from "@/modules/hardware-key/src";
 import { signWithApprovalSigner } from "@/modules/hardware-key/src/turnkeySign";
 import { readEarnApprovalOutcome } from "@/utils/earnRecovery";
 import { isUserCanceledSign } from "@/utils/signing";
+import { applyEarnMove, type EarnCatalog, type EarnMove } from "@/utils/earn";
 
 type Pending = {
   signed: string;
@@ -41,8 +45,22 @@ type Outcome =
   | { status: "pending" }
   | { status: "cancelled" }
   | { status: "failed"; message: string };
+/**
+ * The server reads positions through an index that runs a few seconds behind
+ * the chain. Asked the moment a move confirms, it answers with the position
+ * from before, which would undo the update this phone has already made.
+ */
+const EARN_INDEX_LAG_MS = 4_000;
+/** The catalog only; the history queries share the prefix. */
+const CATALOG = {
+  queryKey: ["earn"],
+  predicate: (query: { queryKey: readonly unknown[] }) =>
+    query.queryKey.length === 2,
+};
 const publicProgram = process.env.EXPO_PUBLIC_EARN_FORWARDER_PROGRAM;
-const publicCodeHash = process.env.EXPO_PUBLIC_EARN_FORWARDER_CODE_SHA256;
+const reviewedHashes = reviewedCodeHashes(
+  process.env.EXPO_PUBLIC_EARN_FORWARDER_CODE_SHA256
+);
 export function useExecuteEarn() {
   const { data: account } = useAccount();
   const embedded = useEmbeddedSolanaWallet();
@@ -93,7 +111,14 @@ export function useExecuteEarn() {
       provider: EarnProviderId,
       action: EarnAction,
       amount: number,
-      withdrawAll = false
+      withdrawAll = false,
+      /** The token being lent; USDC when absent. `amount` is in its units. */
+      mint?: string,
+      /**
+       * Called once the move is on its way, after which nothing the Consumer
+       * does on this screen changes it: the rest is waiting for the chain.
+       */
+      onSubmitted?: () => void
     ): Promise<Outcome> => {
       if (locked.current) return { status: "pending" };
       if (!account || !storageKey || !ready)
@@ -116,23 +141,47 @@ export function useExecuteEarn() {
         pending.current = p;
         setPending(true);
       };
+      // The move this call makes, when it is not finishing an earlier one,
+      // and when the catalog it would be applied to was last read.
+      let moved: EarnMove | null = null;
+      const catalogReadAt = () =>
+        queries
+          .getQueryCache()
+          .findAll(CATALOG)
+          .map((query) => query.state.dataUpdatedAt)
+          .join();
+      let readBeforeMove = "";
       try {
         if (!pending.current) {
-          if (!publicProgram || !publicCodeHash)
+          if (!publicProgram || !reviewedHashes.length)
             throw new Error("Earn is not available in this build yet");
-          const minor = Math.round(amount * 1e6);
+          const asset = mint ? earnAssetByMint(mint) : "USDC";
+          if (!asset) throw new Error("Earn is not available for this token");
+          const lent = earnAsset(provider, asset);
+          const minor = Math.round(amount * 10 ** lent.decimals);
           if (!Number.isSafeInteger(minor) || minor <= 0)
             throw new Error("Choose a valid amount");
+          readBeforeMove = catalogReadAt();
+          moved = {
+            provider,
+            action,
+            mint: lent.mint.toBase58(),
+            minor: BigInt(minor),
+            all: withdrawAll,
+            usdc: asset === "USDC",
+          };
           const quote = await apiClient.quoteEarn(
             provider,
             action,
             String(minor),
-            withdrawAll
+            withdrawAll,
+            mint
           );
           if (
             quote.provider !== provider ||
             quote.action !== action ||
             quote.amountMinor !== String(minor) ||
+            (mint !== undefined && quote.mint !== mint) ||
             quote.expiresAt * 1000 <= Date.now()
           )
             throw new Error("The estimate changed. Try again.");
@@ -147,9 +196,20 @@ export function useExecuteEarn() {
             policy = derivePolicyAddress(settings, 2n);
           if (!deriveVaultAddress(settings).equals(vault))
             throw new Error("This request did not match your Account");
-          const [price, policyInfo] = await Promise.all([
-            readEarnExchangeRate(rpc, provider),
+          // The server repays the sponsor wrapped-SOL rent only for an account
+          // it opens, so this phone reads the same fact before rebuilding.
+          const [price, policyInfo, wrappedSol] = await Promise.all([
+            readEarnExchangeRate(rpc, provider, asset),
             rpc.getAccountInfo(policy),
+            asset === "SOL"
+              ? rpc.getAccountInfo(
+                  associatedTokenAddress(
+                    vault,
+                    WRAPPED_SOL_MINT,
+                    TOKEN_PROGRAM_ID
+                  )
+                )
+              : Promise.resolve(null),
           ]);
           if (!policyInfo) throw new Error("Your Account is not ready yet");
           const input = BigInt(quote.inputAmountRaw),
@@ -168,9 +228,8 @@ export function useExecuteEarn() {
           )
             throw new Error("The estimate changed. Try again.");
           if (withdrawAll) {
-            const receipt = new PublicKey(EARN_PROVIDERS[provider].receipt);
             const holding = await rpc.getTokenAccountBalance(
-              associatedTokenAddress(vault, receipt, TOKEN_PROGRAM_ID)
+              associatedTokenAddress(vault, lent.receipt, lent.tokenProgram)
             );
             if (action !== "redeem" || BigInt(holding.value.amount) !== input)
               throw new Error("Your position changed. Try again.");
@@ -186,7 +245,7 @@ export function useExecuteEarn() {
           const hash = Array.from(new Uint8Array(digest))
             .map((b) => b.toString(16).padStart(2, "0"))
             .join("");
-          if (hash !== publicCodeHash)
+          if (!reviewedHashes.includes(hash))
             throw new Error("Earn is temporarily unavailable");
           const tx = VersionedTransaction.deserialize(
             Buffer.from(prepared.unsignedTxBase64, "base64")
@@ -203,6 +262,7 @@ export function useExecuteEarn() {
             prepared.unsignedTxBase64,
             {
               provider,
+              asset,
               action,
               amount: input,
               minimumOut: minimum,
@@ -215,6 +275,7 @@ export function useExecuteEarn() {
               allowedPrograms: decodeAllowedPrograms(policy, policyInfo),
               feePayer: tx.message.staticAccountKeys[0],
               forwarderProgram: new PublicKey(publicProgram),
+              wrappedSolAccountExists: !!wrappedSol,
             },
             tables
           );
@@ -281,6 +342,7 @@ export function useExecuteEarn() {
         }
         const signature = pending.current?.signature;
         if (!signature) return { status: "pending" };
+        onSubmitted?.();
         // Never report success or change positions before chain confirmation.
         for (let i = 0; i < 12; i++) {
           const result = await readEarnApprovalOutcome(rpc, pending.current!);
@@ -307,7 +369,20 @@ export function useExecuteEarn() {
           }
           if (result === "confirmed") {
             await clear();
-            void queries.invalidateQueries({ queryKey: ["earn"] });
+            const move = moved;
+            // A read still in flight would land over the update below.
+            await queries.cancelQueries(CATALOG);
+            // A catalog read since the move began may already hold it, and
+            // adding it again would count it twice. Then the delayed refetch
+            // below is the one that settles the screen.
+            if (move && catalogReadAt() === readBeforeMove)
+              queries.setQueriesData<EarnCatalog>(CATALOG, (catalog) =>
+                catalog ? applyEarnMove(catalog, move) : catalog
+              );
+            setTimeout(
+              () => void queries.invalidateQueries({ queryKey: ["earn"] }),
+              EARN_INDEX_LAG_MS
+            );
             void queries.invalidateQueries({ queryKey: ["balances"] });
             void queries.invalidateQueries({ queryKey: ["transfers"] });
             return { status: "confirmed" };
@@ -336,6 +411,6 @@ export function useExecuteEarn() {
     isExecuting,
     hasPending,
     ready,
-    configured: !!publicProgram && !!publicCodeHash,
+    configured: !!publicProgram && reviewedHashes.length > 0,
   };
 }

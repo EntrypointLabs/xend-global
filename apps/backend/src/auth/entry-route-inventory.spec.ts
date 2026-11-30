@@ -35,6 +35,8 @@ const ENTRY_ALLOWED: readonly string[] = [
   'GET /wallet/me',
   'GET /wallet/me/balances',
   'GET /earn',
+  'GET /earn/history',
+  'GET /tokens/:mint/overview',
   'GET /transfers',
   'GET /account/me',
   'GET /account/recovery',
@@ -213,6 +215,7 @@ const CLOSED_TO_ENTRY: readonly string[] = [
   'POST /internal/webhook_endpoints/:id/rotate_secret',
   'POST /internal/webhook_deliveries/:id/redeliver',
   'GET /console',
+  'GET /console/metrics',
   'GET /console/payments',
   'GET /console/deliveries',
   'GET /console/keys',
@@ -233,6 +236,9 @@ const CLOSED_TO_ENTRY: readonly string[] = [
   'POST /webhooks/fiat/paycrest',
   'GET /health',
   'GET /health/live',
+  // Read by the outside uptime monitor; statuses only, no amounts or ids.
+  'GET /health/platform',
+  'GET /health/platform/:component',
   // A public image a Merchant shows the world; no session reaches it.
   'GET /v1/merchant-logos/:id',
   'GET /features',

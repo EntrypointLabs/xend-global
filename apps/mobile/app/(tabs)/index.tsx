@@ -14,7 +14,7 @@ import { usePalette } from "@/hooks/usePalette";
 import { useModalFlow } from "@/contexts/ModalFlowContext";
 import { BalanceChart } from "@/components/ui/organisms/BalanceChart";
 import { useBalanceDelta, useBalanceHistory } from "@/hooks/useBalanceHistory";
-import { earnHeadlineApy, useEarnPosition } from "@/hooks/useEarn";
+import { useEarnHeadlineApy, useEarnPosition } from "@/hooks/useEarn";
 import { useInvestments } from "@/hooks/useInvestments";
 import { useSendGate } from "@/hooks/useSendGate";
 import { formatMoney, selectPortfolioTotal } from "@/utils/balances";
@@ -107,7 +107,7 @@ function HomeScreenContent() {
   } = useBalances();
   const {
     balance: earnBalance,
-    isLoading: isEarnLoading,
+    displayBalance: earnDisplayBalance,
     isError: isEarnError,
     refetch: refetchEarn,
   } = useEarnPosition();
@@ -122,7 +122,7 @@ function HomeScreenContent() {
   // joins this sum when it holds a balance of its own.
   const total = selectPortfolioTotal(
     isBalanceLoading || isBalanceError ? null : portfolio,
-    earnBalance
+    earnDisplayBalance
   );
   const totalDisplay =
     total?.toLocaleString("en-US", {
@@ -143,11 +143,12 @@ function HomeScreenContent() {
   // the empty-state copy only belongs on an account known to hold nothing.
   const known = total !== null;
   const earnDepositsEnabled = useFeature("earnDeposits");
+  const earnHeadlineApy = useEarnHeadlineApy();
   const nudges: StatusItem[] = homeNudges({
     cashUsd: known ? portfolio.cashUsd : null,
     earnUsd: earnBalance,
     earnDepositsEnabled,
-    earnApy: Number.parseFloat(earnHeadlineApy()),
+    earnApy: Number(earnHeadlineApy.toFixed(2)),
     currency: countryCard?.currency ?? null,
     symbol: countryCard?.symbol ?? null,
     perUsd: countryCard?.currency
@@ -305,7 +306,7 @@ function HomeScreenContent() {
             the first deposit. With nothing to plot the chart shows its muted
             resting bars, which is what "no data yet" looks like. */}
             <BalanceChart
-              loading={isBalanceLoading || isEarnLoading}
+              loading={isBalanceLoading || earnDisplayBalance === null}
               history={hasBalance ? history : []}
               style={{
                 marginTop: size(CHART_GAP_ABOVE),

@@ -121,6 +121,23 @@ export const TransferRowSchema = z.object({
     })
     .optional(),
   /**
+   * The Earn deposit or withdrawal this movement was one leg of, so a client
+   * can show it as one entry instead of a USDC send and a receipt-token
+   * receive. Carried on every row of the transaction. `amountRaw` is the
+   * lent asset moved, in `mint`'s base units, always positive. Absent on an
+   * ordinary transfer.
+   */
+  earn: z
+    .object({
+      provider: z.enum(['kamino', 'jupiter']),
+      mint: z.string(),
+      action: z.enum(['deposit', 'redeem']),
+      amountRaw: z.string(),
+      /** USD value of `amountRaw`, priced at confirmation; null until then. */
+      usdValue: z.string().nullable(),
+    })
+    .optional(),
+  /**
    * What the transfer was worth in USD when it happened, as a decimal string.
    *
    * Frozen at index time rather than priced on read: five SOL received while
