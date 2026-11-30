@@ -45,6 +45,9 @@ export async function checkPayoutFile(
     const response = await fetch(`${origin}${PAYOUT_FILE_PATH}`, {
       signal: init.signal,
       headers: { Accept: "application/json" },
+      // Phones and the checkout refuse a redirected file, so a site that
+      // redirects has to be reported here rather than shown as working.
+      redirect: "error",
       credentials: "omit",
       cache: "no-store",
     });

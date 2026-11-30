@@ -83,6 +83,17 @@ describe("checkPayoutFile", () => {
     ).resolves.toEqual({ state: "missing" });
   });
 
+  it("refuses to follow a redirect, as shoppers' phones do", async () => {
+    const fetchMock = serve(new TypeError("Failed to fetch"));
+    await expect(
+      checkPayoutFile("https://shop.prydd.co", "mainnet", WALLET),
+    ).resolves.toEqual({ state: "missing" });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://shop.prydd.co/.well-known/prydd.json",
+      expect.objectContaining({ redirect: "error" }),
+    );
+  });
+
   it("reports an unreachable site as missing", async () => {
     serve(new TypeError("Failed to fetch"));
     await expect(
