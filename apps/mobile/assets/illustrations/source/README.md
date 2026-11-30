@@ -29,6 +29,8 @@ match `jar.webp`, which set the style.
 | `error`    | Error state               | A chunky exclamation mark in two separate pieces, a tall tapered bar and a round dot, tilted slightly.                             |
 | `limit`    | Spending and naira limits | A chunky rounded dial gauge, a thick semicircular arc with a stubby needle two thirds of the way round, a gold coin at its base.   |
 | `verify`   | Verify identity           | A chunky rounded shield standing upright with a thick raised checkmark, and one thick gold coin resting against its lower edge.    |
+| `invite`   | Invite friends            | A chunky envelope with its flap open and two thick gold coins rising out of it.                                                    |
+| `name`     | Prydd Name                | A chunky blank luggage-style tag on a short looped string, with one thick gold coin threaded onto the string.                      |
 
 ## Activity marks
 

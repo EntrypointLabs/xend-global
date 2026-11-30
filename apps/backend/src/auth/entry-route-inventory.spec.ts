@@ -120,6 +120,15 @@ const CLOSED_TO_ENTRY: readonly string[] = [
   // Writes with nothing urgent about them, so they wait for the passkey.
   'POST /feedback',
   'POST /account/name',
+  // Reading mints the code on first use, and claiming one is a write too.
+  'GET /referrals/me',
+  'POST /referrals/claim',
+  // A public name points at the Account, so choosing or dropping one waits
+  // for the passkey; so do the reads, which only serve that screen.
+  'GET /names/me',
+  'GET /names/availability',
+  'POST /names',
+  'DELETE /names/me',
   // Where notices go and whether they are wanted.
   'POST /notifications/devices',
   'DELETE /notifications/devices',
@@ -243,6 +252,10 @@ const CLOSED_TO_ENTRY: readonly string[] = [
   'GET /v1/merchant-logos/:id',
   'GET /features',
   'GET /fx/display-rates',
+  // The public leaderboard the website renders; it names nobody.
+  'GET /referrals/leaderboard',
+  // A name's public card; it says only what the chain already says.
+  'GET /names/:name',
   'GET /metrics',
   'GET /v1/webhook_endpoints',
   'POST /v1/webhook_endpoints',

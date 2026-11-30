@@ -167,6 +167,16 @@ export default function SettingsScreen() {
           onPress: () => router.push("/settings/support" as never),
         },
         {
+          label: "Your Prydd name",
+          icon: require("@/assets/icons/prydd-name.png"),
+          onPress: () => router.push("/name" as never),
+        },
+        {
+          label: "Invite friends",
+          icon: require("@/assets/icons/invite.png"),
+          onPress: () => router.push("/invite" as never),
+        },
+        {
           label: "Share your feedback",
           icon: require("@/assets/icons/feedback.png"),
           onPress: () => router.push("/settings/feedback" as never),

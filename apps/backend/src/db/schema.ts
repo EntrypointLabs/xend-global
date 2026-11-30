@@ -2022,3 +2022,110 @@ export const earnPositionSnapshots = pgTable(
     }),
   ],
 );
+
+/**
+ * referral_codes: the one code a Consumer shares to bring someone to Prydd.
+ *
+ * Minted the first time they look at it rather than at sign-up, so Accounts
+ * that predate referrals get one without a backfill, and sign-up stays the
+ * same path it was.
+ */
+export const referralCodes = pgTable(
+  'referral_codes',
+  {
+    userId: text('user_id')
+      .primaryKey()
+      .references(() => users.id),
+    code: text('code').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [uniqueIndex('referral_codes_code_key').on(table.code)],
+);
+
+/**
+ * referrals: who brought whom.
+ *
+ * Keyed by the referred Consumer, because each person is brought by at most
+ * one other, and a retried claim must land on the row already there instead
+ * of counting twice.
+ */
+export const referrals = pgTable(
+  'referrals',
+  {
+    refereeUserId: text('referee_user_id')
+      .primaryKey()
+      .references(() => users.id),
+    referrerUserId: text('referrer_user_id')
+      .notNull()
+      .references(() => users.id),
+    /** The code as it was claimed, kept for support even if codes change. */
+    code: text('code').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index('referrals_referrer_idx').on(table.referrerUserId),
+    check(
+      'referrals_not_self_check',
+      sql`${table.refereeUserId} <> ${table.referrerUserId}`,
+    ),
+  ],
+);
+
+/**
+ * prydd_names: the public name a Consumer chose, e.g. `tolu`.
+ *
+ * The name is also `tolu.prydd.sns` on Solana, owned by the Consumer's vault,
+ * and `tolu.prydd.co` on the web. The chain is the source of truth for where
+ * a name points; this table is who asked for which name, so a name can be
+ * held back, released when its Account closes, and refused twice.
+ *
+ * Rows are never deleted. A released name keeps its row with `released_at`,
+ * which is what holds it back from someone else for a while.
+ */
+export const pryddNames = pgTable(
+  'prydd_names',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => createId()),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    /** Lowercase label only: `tolu`, not `tolu.prydd.sns`. */
+    name: text('name').notNull(),
+    /** The vault the name was pointed at when it was claimed. */
+    ownerAddress: text('owner_address').notNull(),
+    /**
+     * `claiming` while the transaction is in flight, `active` once it landed,
+     * `released` once the name is off-chain again.
+     */
+    status: text('status').notNull(),
+    claimSignature: text('claim_signature'),
+    releaseSignature: text('release_signature'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    releasedAt: timestamp('released_at', { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex('prydd_names_live_name_key')
+      .on(table.name)
+      .where(sql`${table.status} <> 'released'`),
+    uniqueIndex('prydd_names_live_user_key')
+      .on(table.userId)
+      .where(sql`${table.status} <> 'released'`),
+    index('prydd_names_released_idx').on(table.name, table.releasedAt),
+    check(
+      'prydd_names_status_check',
+      sql`${table.status} IN ('claiming', 'active', 'released')`,
+    ),
+    check(
+      'prydd_names_released_at_check',
+      sql`(${table.status} = 'released') = (${table.releasedAt} IS NOT NULL)`,
+    ),
+  ],
+);

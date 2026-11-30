@@ -43,7 +43,9 @@ export function DeleteAccountModal({
       showToast(
         code === "ACCOUNT_HAS_BALANCE"
           ? ErrorMessages[ErrorCode.ACCOUNT_HAS_BALANCE]
-          : ErrorMessages[ErrorCode.UNKNOWN_ERROR]
+          : code === "NAME_RELEASE_FAILED"
+            ? "We couldn't remove your Prydd name, so your account is still open. Try again in a minute."
+            : ErrorMessages[ErrorCode.UNKNOWN_ERROR]
       );
     } finally {
       setIsDeleting(false);
