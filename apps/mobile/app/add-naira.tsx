@@ -25,7 +25,7 @@ import { displayMoney, usdcAsDollars } from "@/utils/display-money";
 import {
   fiatErrorCode,
   fiatErrorMessage,
-  nairaAllowanceLeft,
+  nairaAllowanceKnown,
   nairaLimitState,
   type FiatOrder,
 } from "@/utils/fiat";
@@ -140,7 +140,7 @@ function AmountStage({ onOrder }: { onOrder: (orderId: string) => void }) {
     placeholderData: (previous) => previous,
   });
 
-  const left = limits.data ? nairaAllowanceLeft(limits.data, "receive") : null;
+  const left = limits.data ? nairaAllowanceKnown(limits.data, "receive") : null;
   const verified = limits.data?.verified === true;
   const limitState = limits.data
     ? nairaLimitState(limits.data, "receive", BigInt(amount * 100))
@@ -318,7 +318,11 @@ function AmountStage({ onOrder }: { onOrder: (orderId: string) => void }) {
           <Row
             label="Left today"
             value={
-              left === null ? "Checking…" : displayMoney("NGN", left.toString())
+              left !== null
+                ? displayMoney("NGN", left.toString())
+                : limits.data
+                  ? "Raised"
+                  : "Checking…"
             }
           />
         ) : (

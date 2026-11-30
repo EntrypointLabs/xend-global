@@ -163,6 +163,24 @@ export function nairaAllowanceLeft(
   const left = BigInt(limits.limitMinor) - BigInt(limits.used[direction]);
   return left > 0n ? left : 0n;
 }
+/**
+ * A server from before the verified cap sends only the unverified allowance,
+ * which says nothing about a verified Consumer: leave their limit to it.
+ */
+export function verifiedCapUnknown(limits: FiatLimits): boolean {
+  return limits.verified && !limits.verifiedLimitMinor;
+}
+
+/** What is left today, or null when the server gave no cap for this Consumer. */
+export function nairaAllowanceKnown(
+  limits: FiatLimits,
+  direction: FiatRoute["direction"]
+): bigint | null {
+  return verifiedCapUnknown(limits)
+    ? null
+    : nairaAllowanceLeft(limits, direction);
+}
+
 export type NairaLimitState = "ok" | "verify" | "reached";
 
 /**
@@ -174,6 +192,7 @@ export function nairaLimitState(
   direction: FiatRoute["direction"],
   amountMinor: bigint
 ): NairaLimitState {
+  if (verifiedCapUnknown(limits)) return "ok";
   if (amountMinor <= nairaAllowanceLeft(limits, direction)) return "ok";
   if (limits.verified) return "reached";
   if (!limits.verifiedLimitMinor) return "verify";

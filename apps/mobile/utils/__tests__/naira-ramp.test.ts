@@ -3,6 +3,7 @@ import {
   fiatErrorCode,
   fiatErrorMessage,
   minorToPlain,
+  nairaAllowanceKnown,
   nairaAllowanceLeft,
   nairaLimitState,
 } from "../fiat";
@@ -55,6 +56,17 @@ describe("naira ramp helpers", () => {
     };
     expect(nairaLimitState(verified, "receive", 499_000_000n)).toBe("ok");
     expect(nairaLimitState(verified, "receive", 499_000_001n)).toBe("reached");
+  });
+
+  it("leaves a verified Consumer's limit to an older server that sends no verified cap", () => {
+    const limits = {
+      verified: true,
+      windowHours: 24,
+      limitMinor: "5000000",
+      used: { receive: "0", send: "0" },
+    };
+    expect(nairaLimitState(limits, "receive", 6_000_000n)).toBe("ok");
+    expect(nairaAllowanceKnown(limits, "receive")).toBeNull();
   });
 
   it("asks to verify when an older server gives no verified cap", () => {

@@ -29,7 +29,7 @@ import { displayMoney, usdcAsDollars } from "@/utils/display-money";
 import { apiClient } from "@/utils/apiClient";
 import {
   fiatAmountMinor,
-  nairaAllowanceLeft,
+  nairaAllowanceKnown,
   nairaLimitState,
   type FiatOrder,
 } from "@/utils/fiat";
@@ -216,7 +216,7 @@ function BankAmountStep({
     placeholderData: (previous) => previous,
   });
 
-  const left = limits.data ? nairaAllowanceLeft(limits.data, "send") : null;
+  const left = limits.data ? nairaAllowanceKnown(limits.data, "send") : null;
   const tooSmall = kobo > 0n && kobo < MIN_PAYOUT_KOBO;
   const limitState = limits.data
     ? nairaLimitState(limits.data, "send", kobo)

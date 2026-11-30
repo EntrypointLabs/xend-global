@@ -12,7 +12,11 @@ import { Illustration } from "@/components/ui/feature/Illustration";
 import { usePalette } from "@/hooks/usePalette";
 import { apiClient } from "@/utils/apiClient";
 import { displayMoney } from "@/utils/display-money";
-import { nairaAllowanceLeft, type FiatLimits } from "@/utils/fiat";
+import {
+  nairaAllowanceLeft,
+  verifiedCapUnknown,
+  type FiatLimits,
+} from "@/utils/fiat";
 import { cn } from "@/utils/cn";
 
 const DISPLAY = { fontFamily: "Montserrat_900Black" } as const;
@@ -141,6 +145,13 @@ function Meters({
   inReview: boolean;
   verified: boolean;
 }) {
+  if (verifiedCapUnknown(limits)) {
+    return (
+      <Footnote className="mt-7">
+        {"You're verified, so your naira limits are raised."}
+      </Footnote>
+    );
+  }
   const cap = BigInt(limits.limitMinor);
   return (
     <View className="mt-7 gap-7">
