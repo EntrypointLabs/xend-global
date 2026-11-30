@@ -54,12 +54,24 @@ export function payingStoreOrigin(
 export async function fetchPayoutWallet(
   origin: string,
   executionCluster: string,
-  init: { signal?: AbortSignal } = {},
+  init: { signal?: AbortSignal; timeoutMs?: number } = {},
 ): Promise<string> {
+  // A store that stalls would otherwise hold the Pay and Cancel buttons
+  // disabled until the Consumer reloads, so the deadline covers the body too.
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, init.timeoutMs ?? 8000);
+  const forwardAbort = () => controller.abort();
+  if (init.signal?.aborted) controller.abort();
+  init.signal?.addEventListener('abort', forwardAbort);
+
   let body: unknown;
   try {
     const response = await fetch(`${origin}${PAYOUT_WALLET_PATH}`, {
-      signal: init.signal,
+      signal: controller.signal,
       headers: { Accept: 'application/json' },
       redirect: 'error',
       credentials: 'omit',
@@ -70,7 +82,11 @@ export async function fetchPayoutWallet(
     body = await response.json();
   } catch (err) {
     if (err instanceof PayoutWalletUnavailableError) throw err;
+    if (timedOut) throw new PayoutWalletUnavailableError('the store timed out');
     throw new PayoutWalletUnavailableError((err as Error).message);
+  } finally {
+    clearTimeout(timer);
+    init.signal?.removeEventListener('abort', forwardAbort);
   }
 
   const parsed = PayoutFileSchema.safeParse(body);

@@ -67,4 +67,59 @@ describe('fetchPayoutWallet', () => {
       fetchPayoutWallet('https://shop.example', 'devnet'),
     ).rejects.toThrow('no wallet for devnet');
   });
+
+  describe('when the store never answers', () => {
+    function stall() {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          (_url: string, init: RequestInit) =>
+            new Promise((_resolve, reject) =>
+              init.signal?.addEventListener('abort', () =>
+                reject(new DOMException('aborted', 'AbortError')),
+              ),
+            ),
+        ),
+      );
+    }
+
+    it('gives up after the deadline', async () => {
+      stall();
+      await expect(
+        fetchPayoutWallet('https://shop.example', 'devnet', { timeoutMs: 10 }),
+      ).rejects.toThrow('the store timed out');
+    });
+
+    it('gives up on a body that never finishes', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((_url: string, init: RequestInit) =>
+          Promise.resolve({
+            ok: true,
+            status: 200,
+            json: () =>
+              new Promise((_resolve, reject) =>
+                init.signal?.addEventListener('abort', () =>
+                  reject(new DOMException('aborted', 'AbortError')),
+                ),
+              ),
+          }),
+        ),
+      );
+      await expect(
+        fetchPayoutWallet('https://shop.example', 'devnet', { timeoutMs: 10 }),
+      ).rejects.toThrow('the store timed out');
+    });
+
+    it('still stops when the caller cancels', async () => {
+      stall();
+      const caller = new AbortController();
+      const pending = fetchPayoutWallet('https://shop.example', 'devnet', {
+        signal: caller.signal,
+        timeoutMs: 60_000,
+      });
+      caller.abort();
+      await expect(pending).rejects.toThrow('aborted');
+    });
+  });
 });
