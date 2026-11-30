@@ -120,9 +120,9 @@ function CryptoAmountStep({
 
   return (
     <AmountPad
-      // A new token starts from an empty amount: digits typed for one
-      // token mean something else in another.
-      key={token.mint}
+      // A new token or recipient starts from an empty amount: digits typed
+      // for one mean something else for the other.
+      key={`${token.mint}:${recipient}`}
       recipientLabel={recipientLabel ?? truncateAddress(recipient)}
       maxDecimals={token.decimals}
       // Fixed while a send is being prepared: a new token would remount the
