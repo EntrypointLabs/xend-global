@@ -279,6 +279,20 @@ describe('NamesService', () => {
     });
   });
 
+  describe('releaseIfHeld (account closing)', () => {
+    it('takes a held name off-chain', async () => {
+      await service.claim('tolu-user', 'tolu', T0);
+      await service.releaseIfHeld('tolu-user', after(1000));
+      expect(chain.owners.has('tolu')).toBe(false);
+      expect(await service.mine('tolu-user')).toBeNull();
+    });
+
+    it('does nothing for an Account without a name, even with claims off', async () => {
+      chain.canWrite = false;
+      await expect(service.releaseIfHeld('tolu-user')).resolves.toBeUndefined();
+    });
+  });
+
   describe('lookup', () => {
     it('reads the address from the chain', async () => {
       chain.owners.set('tolu', 'VaultTolu');

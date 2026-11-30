@@ -138,6 +138,15 @@ export class NamesService {
     });
   }
 
+  /**
+   * Account closing: a name must not keep pointing at a vault nobody can use,
+   * so a held name is taken back first and the close waits on it.
+   */
+  async releaseIfHeld(userId: string, now = new Date()): Promise<void> {
+    if (!(await this.store.liveForUser(userId))) return;
+    await this.release(userId, now);
+  }
+
   async release(userId: string, now = new Date()): Promise<void> {
     const held = await this.store.liveForUser(userId);
     if (!held) throw new NameNotHeldError();

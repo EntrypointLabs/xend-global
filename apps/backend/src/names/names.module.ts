@@ -25,6 +25,6 @@ import { DrizzleNamesStore, NAMES_STORE, type NamesStore } from './names.store';
       inject: [NAMES_STORE, NAMES_CHAIN, ConfigService],
     },
   ],
-  exports: [NAMES_STORE],
+  exports: [NAMES_STORE, NamesService],
 })
 export class NamesModule {}

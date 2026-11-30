@@ -11,6 +11,7 @@ import { AllowEntry } from '../auth/allow-entry.decorator';
 import { ConsumerAuthGuard } from '../auth/consumer-auth.guard';
 import { Request } from 'express';
 import { AccountHasBalanceError, WalletsService } from './wallets.service';
+import { NameChainError, NamesUnavailableError } from '../names/names.errors';
 
 interface AuthenticatedRequest extends Request {
   user: { userId: string; walletAddress: string };
@@ -42,6 +43,19 @@ export class WalletsController {
         throw new HttpException(
           { code: err.code, message: err.message },
           HttpStatus.CONFLICT,
+        );
+      }
+      if (
+        err instanceof NameChainError ||
+        err instanceof NamesUnavailableError
+      ) {
+        throw new HttpException(
+          {
+            code: 'NAME_RELEASE_FAILED',
+            message:
+              "We couldn't remove your Prydd name, so your account is still open. Try again in a minute.",
+          },
+          HttpStatus.SERVICE_UNAVAILABLE,
         );
       }
       throw err;
