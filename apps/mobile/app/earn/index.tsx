@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { Image, ScrollView, View } from "react-native";
+import React, { useEffect, useState } from "react";
+import { Image, Platform, ScrollView, View } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -10,10 +10,17 @@ import { SEED_DEMO } from "@/utils/devSeed";
 import BalanceView from "@/components/BalanceView";
 import { Typography } from "@/components/ui/atoms/Typography";
 import { ScreenLayout } from "@/components/ui/layout";
-import { useEarnProducts, useEarnPosition } from "@/hooks/useEarn";
+import {
+  useEarnHeadlineApy,
+  useEarnProducts,
+  useEarnPosition,
+} from "@/hooks/useEarn";
+import { GlassButton } from "@/components/ui/atoms/Glass";
+import { guideSeen, markGuideSeen } from "@/utils/guides";
 
 import { EarnActionBar } from "@/components/earn/EarnActionBar";
 import { EarnFlow, type EarnFlowState } from "@/components/earn/EarnFlow";
+import { EarnGuide } from "@/components/earn/EarnGuide";
 import { PositionRow, ProductCard } from "@/components/earn/EarnProductRows";
 import { useBalances } from "@/hooks/useBalances";
 
@@ -22,6 +29,33 @@ export default function EarnScreen() {
   const router = useRouter();
   const depositsEnabled = useFeature("earnDeposits");
   const [flow, setFlow] = useState<EarnFlowState | null>(null);
+  const [guide, setGuide] = useState<"first" | "asked" | null>(null);
+  const [firstVisit, setFirstVisit] = useState(false);
+  const [depositAfterGuide, setDepositAfterGuide] = useState(false);
+  const headlineApy = useEarnHeadlineApy();
+  const palette = usePalette();
+
+  useEffect(() => {
+    let cancelled = false;
+    void guideSeen("earn").then((seen) => {
+      if (seen || cancelled) return;
+      void markGuideSeen("earn");
+      setFirstVisit(true);
+      setGuide("first");
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const closeGuide = (startEarning: boolean) => {
+    setGuide(null);
+    // iOS drops a modal opened while another is still leaving, so the deposit
+    // sheet waits for the guide's dismissal there.
+    if (!startEarning) return;
+    if (Platform.OS === "ios") setDepositAfterGuide(true);
+    else setFlow({ step: "choose" });
+  };
   const { products } = useEarnProducts();
   const balances = useBalances();
   const {
@@ -52,9 +86,23 @@ export default function EarnScreen() {
           source={require("@/assets/icons/earn.png")}
           className="h-9 w-9 rounded-xl"
         />
-        <Typography variant="title2" weight="600">
+        <Typography variant="title2" weight="600" className="flex-1">
           Earn
         </Typography>
+        <GlassButton
+          radius={999}
+          accessibilityRole="button"
+          accessibilityLabel="How Earn works"
+          hitSlop={8}
+          onPress={() => setGuide("asked")}
+          className="h-9 flex-row items-center gap-1 rounded-full pl-2.5 pr-3.5"
+          fallbackClassName="bg-foreground/[0.05]"
+        >
+          <Ionicons name="help" size={15} color={palette.fg(0.7)} />
+          <Typography weight="600" className="text-[13px] text-foreground/70">
+            How it works
+          </Typography>
+        </GlassButton>
       </View>
 
       <View className="mt-6">
@@ -149,6 +197,19 @@ export default function EarnScreen() {
           Some of your balance is not available to withdraw in the app yet.
         </Typography>
       )}
+
+      <EarnGuide
+        visible={guide !== null}
+        firstVisit={firstVisit && guide !== "asked"}
+        apy={headlineApy}
+        canDeposit={depositsEnabled}
+        onClose={closeGuide}
+        onDismissed={() => {
+          if (!depositAfterGuide) return;
+          setDepositAfterGuide(false);
+          setFlow({ step: "choose" });
+        }}
+      />
 
       <EarnFlow
         flow={flow}

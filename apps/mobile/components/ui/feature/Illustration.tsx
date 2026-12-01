@@ -26,6 +26,9 @@ const ART: Record<IllustrationName, ImageSourcePropType | null> = {
   limit: require("@/assets/illustrations/limit.webp"),
   invite: require("@/assets/illustrations/invite.webp"),
   name: require("@/assets/illustrations/name.webp"),
+  grow: require("@/assets/illustrations/grow.webp"),
+  lend: require("@/assets/illustrations/lend.webp"),
+  risk: require("@/assets/illustrations/risk.webp"),
 };
 
 export type IllustrationName =
@@ -40,7 +43,10 @@ export type IllustrationName =
   | "verify"
   | "limit"
   | "invite"
-  | "name";
+  | "name"
+  | "grow"
+  | "lend"
+  | "risk";
 
 export function Illustration({
   name,

@@ -31,6 +31,9 @@ match `jar.webp`, which set the style.
 | `verify`   | Verify identity           | A chunky rounded shield standing upright with a thick raised checkmark, and one thick gold coin resting against its lower edge.    |
 | `invite`   | Invite friends            | A chunky envelope with its flap open and two thick gold coins rising out of it.                                                    |
 | `name`     | Prydd Name                | A chunky blank luggage-style tag on a short looped string, with one thick gold coin threaded onto the string.                      |
+| `grow`     | Earn guide: what it is    | A short, wide ceramic pot heaped with gold coins, with a chunky sprout of two fat rounded leaves growing up out of the coins.      |
+| `lend`     | Earn guide: who pays you  | A chunky rounded market stall with a striped awning and a short stack of thick gold coins on its counter, one coin tumbling off.   |
+| `risk`     | Earn guide: the risk      | A chunky rounded warning triangle with a thick raised exclamation mark, mostly yellow and tangerine, a gold coin against its base. |
 
 ## Activity marks
 
