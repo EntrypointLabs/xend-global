@@ -19,10 +19,8 @@ import { Typography } from "@/components/ui/atoms/Typography";
 import { PillButton } from "@/components/ui/kit";
 import { Rise } from "@/components/ui/motion";
 import { EASE_OUT, SHEET } from "@/components/ui/motion/tokens";
-import { useAuth } from "@/contexts/AuthContext";
-import { useAccountSetupStatus } from "@/hooks/useAccountSetupStatus";
 import { useFeature } from "@/hooks/useFeature";
-import { guideSeen, markGuideSeen } from "@/utils/guides";
+import { markGuideSeen } from "@/utils/guides";
 
 import {
   measureInWindow,
@@ -37,14 +35,8 @@ import {
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 
 const HOME = "/";
-/**
- * Home's other one-time prompts (the invite question, finishing an Account)
- * open within a second or so of landing. The tour waits them out and starts
- * only if Home is still what the Consumer is looking at.
- */
-const SETTLE_MS = 1800;
-/** A tour asked for from Settings only waits for the tab change to finish. */
-const REPLAY_SETTLE_MS = 450;
+/** Long enough for a tab change to finish before anything is measured. */
+const SETTLE_MS = 450;
 const PAD = 8;
 const GAP = 14;
 const MOVE_MS = 380;
@@ -96,74 +88,61 @@ function stopsFor(swapEnabled: boolean): TourStop[] {
 }
 
 /**
- * A short walk around Home for someone who has just signed up: each stop
- * lights one real control and says what it does. Shown once per install.
+ * A short walk around Home: each stop lights one real control and says what
+ * it does. It never starts by itself. Home offers it on a card until it has
+ * been taken once, and Settings can start it again.
  */
 export function HomeTour() {
   const pathname = usePathname();
-  const { isAuthenticated, needsContactEmail, sessionTier } = useAuth();
-  const { data: setup } = useAccountSetupStatus();
   const swapEnabled = useFeature("swap");
   const [stops, setStops] = useState<PlacedStop[] | null>(null);
   const [step, setStep] = useState(0);
   const root = useRef<View>(null);
-  const [replay, setReplay] = useState(takeHomeTourRequest);
+  const [requested, setRequested] = useState(takeHomeTourRequest);
 
   useEffect(
-    () => onHomeTourRequest(() => setReplay(takeHomeTourRequest() || true)),
+    () => onHomeTourRequest(() => setRequested(takeHomeTourRequest() || true)),
     []
   );
 
-  const ready =
-    pathname === HOME &&
-    isAuthenticated === true &&
-    !needsContactEmail &&
-    sessionTier === "full" &&
-    setup?.finished === true;
-
   useEffect(() => {
-    const due = ready || (replay && pathname === HOME);
-    if (!due || stops) return;
+    if (!requested || pathname !== HOME || stops) return;
     let cancelled = false;
-    const timer = setTimeout(
-      async () => {
-        if (!replay && (await guideSeen("home-tour"))) return;
-        await resetTourScroll();
-        const origin = (await measureInWindow(root.current)) ?? { x: 0, y: 0 };
-        const viewport = Dimensions.get("window");
-        const placed: PlacedStop[] = [];
-        for (const stop of stopsFor(swapEnabled)) {
-          const rect = await measureTourTargets(stop.targets);
-          // A control that is still off screen is skipped, not pointed at.
-          const onScreen =
-            rect !== null &&
-            rect.y >= 0 &&
-            rect.y + rect.height <= viewport.height;
-          if (rect && onScreen) {
-            placed.push({
-              ...stop,
-              hole: {
-                x: rect.x - origin.x - PAD,
-                y: rect.y - origin.y - PAD,
-                width: rect.width + PAD * 2,
-                height: rect.height + PAD * 2,
-              },
-            });
-          }
+    const timer = setTimeout(async () => {
+      await resetTourScroll();
+      const origin = (await measureInWindow(root.current)) ?? { x: 0, y: 0 };
+      const viewport = Dimensions.get("window");
+      const placed: PlacedStop[] = [];
+      for (const stop of stopsFor(swapEnabled)) {
+        const rect = await measureTourTargets(stop.targets);
+        // A control that is still off screen is skipped, not pointed at.
+        const onScreen =
+          rect !== null &&
+          rect.y >= 0 &&
+          rect.y + rect.height <= viewport.height;
+        if (rect && onScreen) {
+          placed.push({
+            ...stop,
+            hole: {
+              x: rect.x - origin.x - PAD,
+              y: rect.y - origin.y - PAD,
+              width: rect.width + PAD * 2,
+              height: rect.height + PAD * 2,
+            },
+          });
         }
-        if (cancelled || placed.length === 0) return;
-        await markGuideSeen("home-tour");
-        setReplay(false);
-        setStep(0);
-        setStops(placed);
-      },
-      replay ? REPLAY_SETTLE_MS : SETTLE_MS
-    );
+      }
+      if (cancelled || placed.length === 0) return;
+      await markGuideSeen("home-tour");
+      setRequested(false);
+      setStep(0);
+      setStops(placed);
+    }, SETTLE_MS);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [ready, replay, pathname, stops, swapEnabled]);
+  }, [requested, pathname, stops, swapEnabled]);
 
   // Leaving Home by any route ends the tour rather than pointing at nothing.
   useEffect(() => {

@@ -37,8 +37,11 @@ import { homeNudges, type NudgeKey } from "@/utils/homeNudges";
 import { useRouter } from "expo-router";
 import {
   registerTourScrollReset,
+  requestHomeTour,
   useTourTarget,
 } from "@/components/tour/targets";
+import { useAuth } from "@/contexts/AuthContext";
+import { useGuideSeen } from "@/utils/guides";
 import { useReferralAsk } from "@/hooks/useReferralAsk";
 import { BottomSheetModal } from "@gorhom/bottom-sheet";
 import { SendFlowModal } from "@/components/ui/organisms/send/SendFlowModal";
@@ -81,6 +84,7 @@ const SECTION_GAP = 21;
 const CARD_DROP = 12;
 
 const NUDGE_ART: Record<NudgeKey, Pick<StatusItem, "art">> = {
+  tour: { art: "phone" },
   earn: { art: "earn" },
   "bank-payout": { art: "bank" },
 };
@@ -200,8 +204,13 @@ function HomeScreenContent() {
   // the empty-state copy only belongs on an account known to hold nothing.
   const known = total !== null;
   const earnDepositsEnabled = useFeature("earnDeposits");
+  const guideNudgesEnabled = useFeature("guideNudges");
+  const tourSeen = useGuideSeen("home-tour");
+  const { sessionTier } = useAuth();
   const earnHeadlineApy = useEarnHeadlineApy();
   const nudges: StatusItem[] = homeNudges({
+    tourPending:
+      guideNudgesEnabled && tourSeen === false && sessionTier === "full",
     cashUsd: known ? portfolio.cashUsd : null,
     earnUsd: earnBalance,
     earnDepositsEnabled,
@@ -215,13 +224,15 @@ function HomeScreenContent() {
     ...nudge,
     ...NUDGE_ART[nudge.key],
     onPress:
-      nudge.key === "earn"
-        ? () => router.push("/earn")
-        : () =>
-            gateSend(() => {
-              setSendMode("bank");
-              sendFlowModalRef.current?.present();
-            }),
+      nudge.key === "tour"
+        ? requestHomeTour
+        : nudge.key === "earn"
+          ? () => router.push("/earn")
+          : () =>
+              gateSend(() => {
+                setSendMode("bank");
+                sendFlowModalRef.current?.present();
+              }),
   }));
   const dayChange =
     delta && hasBalance && !hidden && Math.abs(delta.amount) >= 0.005

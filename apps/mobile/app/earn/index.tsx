@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Image, Platform, ScrollView, View } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -16,7 +16,8 @@ import {
   useEarnPosition,
 } from "@/hooks/useEarn";
 import { GlassButton } from "@/components/ui/atoms/Glass";
-import { guideSeen, markGuideSeen } from "@/utils/guides";
+import { markGuideSeen, useGuideSeen } from "@/utils/guides";
+import { AttentionRing } from "@/components/ui/motion";
 
 import { EarnActionBar } from "@/components/earn/EarnActionBar";
 import { EarnFlow, type EarnFlowState } from "@/components/earn/EarnFlow";
@@ -24,32 +25,23 @@ import { EarnGuide } from "@/components/earn/EarnGuide";
 import { PositionRow, ProductCard } from "@/components/earn/EarnProductRows";
 import { useBalances } from "@/hooks/useBalances";
 
+/** The violet of the Earn mark, which the pointer towards its guide wears. */
+const EARN_VIOLET = "#8B3CF7";
+
 /** Vault-owned lending positions and the reference deposit/discovery flow. */
 export default function EarnScreen() {
   const router = useRouter();
   const depositsEnabled = useFeature("earnDeposits");
   const [flow, setFlow] = useState<EarnFlowState | null>(null);
-  const [guide, setGuide] = useState<"first" | "asked" | null>(null);
-  const [firstVisit, setFirstVisit] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const guideNudgesEnabled = useFeature("guideNudges");
+  const guideUnseen = useGuideSeen("earn") === false;
   const [depositAfterGuide, setDepositAfterGuide] = useState(false);
   const headlineApy = useEarnHeadlineApy();
   const palette = usePalette();
 
-  useEffect(() => {
-    let cancelled = false;
-    void guideSeen("earn").then((seen) => {
-      if (seen || cancelled) return;
-      void markGuideSeen("earn");
-      setFirstVisit(true);
-      setGuide("first");
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   const closeGuide = (startEarning: boolean) => {
-    setGuide(null);
+    setGuideOpen(false);
     // iOS drops a modal opened while another is still leaving, so the deposit
     // sheet waits for the guide's dismissal there.
     if (!startEarning) return;
@@ -89,20 +81,28 @@ export default function EarnScreen() {
         <Typography variant="title2" weight="600" className="flex-1">
           Earn
         </Typography>
-        <GlassButton
-          radius={999}
-          accessibilityRole="button"
-          accessibilityLabel="How Earn works"
-          hitSlop={8}
-          onPress={() => setGuide("asked")}
-          className="h-9 flex-row items-center gap-1 rounded-full pl-2.5 pr-3.5"
-          fallbackClassName="bg-foreground/[0.05]"
+        <AttentionRing
+          active={guideNudgesEnabled && guideUnseen}
+          color={EARN_VIOLET}
         >
-          <Ionicons name="help" size={15} color={palette.fg(0.7)} />
-          <Typography weight="600" className="text-[13px] text-foreground/70">
-            How it works
-          </Typography>
-        </GlassButton>
+          <GlassButton
+            radius={999}
+            accessibilityRole="button"
+            accessibilityLabel="How Earn works"
+            hitSlop={8}
+            onPress={() => {
+              setGuideOpen(true);
+              void markGuideSeen("earn");
+            }}
+            className="h-9 flex-row items-center gap-1 rounded-full pl-2.5 pr-3.5"
+            fallbackClassName="bg-foreground/[0.05]"
+          >
+            <Ionicons name="help" size={15} color={palette.fg(0.7)} />
+            <Typography weight="600" className="text-[13px] text-foreground/70">
+              How it works
+            </Typography>
+          </GlassButton>
+        </AttentionRing>
       </View>
 
       <View className="mt-6">
@@ -199,8 +199,7 @@ export default function EarnScreen() {
       )}
 
       <EarnGuide
-        visible={guide !== null}
-        firstVisit={firstVisit && guide !== "asked"}
+        visible={guideOpen}
         apy={headlineApy}
         canDeposit={depositsEnabled}
         onClose={closeGuide}
