@@ -30,6 +30,7 @@ import { cn } from "@/utils/cn";
 import { isPhotoRoute } from "@/components/ui/glass";
 import { useColorfulTheme } from "@/contexts/AppearanceContext";
 import { usePalette } from "@/hooks/usePalette";
+import { useTourTarget } from "@/components/tour/targets";
 
 const iconMappings = {
   index: Home,
@@ -71,6 +72,7 @@ export function CustomTabBar({
   // A new tab starts at its top, so the bar opens with it.
   React.useEffect(() => setTabBarCollapsed(false), [state.index]);
 
+  const actionsTarget = useTourTarget("actions");
   const fabScale = useSharedValue(1);
   const fabOpacity = useSharedValue(1);
 
@@ -181,38 +183,40 @@ export function CustomTabBar({
             className="absolute right-4 top-2.5 z-[2]"
             style={fabStyle}
           >
-            <HapticPressable
-              className={cn(
-                // The same fill as Add money in each theme: white on the
-                // photo, the primary fill off it. One primary action, one fill.
-                // On liquid glass that fill becomes the glass's tint instead.
-                "h-[50px] w-[50px] items-center justify-center rounded-[28px]",
-                !LIQUID && (onPhoto ? "bg-white" : "bg-primary"),
-                readOnly && "opacity-30"
-              )}
-              // PLATFORM-SHADOW
-              style={LIQUID ? glowFor(fabTint) : fabShadow}
-              onPress={handleFabPress}
-              disabled={readOnly}
-              accessibilityLabel={
-                readOnly ? "Sign in with your passkey to send" : "Actions"
-              }
-            >
-              {LIQUID && (
-                <GlassView
-                  glassEffectStyle="regular"
-                  tintColor={fabTint}
-                  isInteractive
-                  style={[StyleSheet.absoluteFill, { borderRadius: 28 }]}
+            <View ref={actionsTarget} collapsable={false}>
+              <HapticPressable
+                className={cn(
+                  // The same fill as Add money in each theme: white on the
+                  // photo, the primary fill off it. One primary action, one fill.
+                  // On liquid glass that fill becomes the glass's tint instead.
+                  "h-[50px] w-[50px] items-center justify-center rounded-[28px]",
+                  !LIQUID && (onPhoto ? "bg-white" : "bg-primary"),
+                  readOnly && "opacity-30"
+                )}
+                // PLATFORM-SHADOW
+                style={LIQUID ? glowFor(fabTint) : fabShadow}
+                onPress={handleFabPress}
+                disabled={readOnly}
+                accessibilityLabel={
+                  readOnly ? "Sign in with your passkey to send" : "Actions"
+                }
+              >
+                {LIQUID && (
+                  <GlassView
+                    glassEffectStyle="regular"
+                    tintColor={fabTint}
+                    isInteractive
+                    style={[StyleSheet.absoluteFill, { borderRadius: 28 }]}
+                  />
+                )}
+                {LIQUID && <Sheen />}
+                <Ionicons
+                  name="add"
+                  size={28}
+                  color={onPhoto ? "black" : palette.primaryForeground}
                 />
-              )}
-              {LIQUID && <Sheen />}
-              <Ionicons
-                name="add"
-                size={28}
-                color={onPhoto ? "black" : palette.primaryForeground}
-              />
-            </HapticPressable>
+              </HapticPressable>
+            </View>
           </Animated.View>
         )}
       </ContainerWrapper>

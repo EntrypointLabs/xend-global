@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/organisms/home/StatusCarousel";
 import { homeNudges, type NudgeKey } from "@/utils/homeNudges";
 import { useRouter } from "expo-router";
+import { useTourTarget } from "@/components/tour/targets";
 import { useReferralAsk } from "@/hooks/useReferralAsk";
 import { BottomSheetModal } from "@gorhom/bottom-sheet";
 import { SendFlowModal } from "@/components/ui/organisms/send/SendFlowModal";
@@ -95,6 +96,10 @@ function HomeScreenContent() {
   const palette = usePalette();
   const router = useRouter();
   const swapEnabled = useFeature("swap");
+  const balanceTarget = useTourTarget("balance");
+  const addMoneyTarget = useTourTarget("add-money");
+  const sendTarget = useTourTarget("send");
+  const swapTarget = useTourTarget("swap");
   const { size } = useResponsiveLayout();
   const {
     showReceiveModal,
@@ -302,44 +307,53 @@ function HomeScreenContent() {
               ) : (
                 // The total is the way into its parts: Cash, Investments and
                 // Earn each have a page, and Home has no other route to them.
-                <HapticPressable
-                  accessibilityRole="link"
-                  accessibilityLabel={
-                    hidden
-                      ? "Total balance, hidden"
-                      : total === null
-                        ? "Total balance unavailable"
-                        : `Total balance, $${totalDisplay}`
-                  }
-                  accessibilityHint="Shows what it is made of"
-                  onPress={() => router.push("/balance")}
+                <View
+                  ref={balanceTarget}
+                  collapsable={false}
                   className="self-start"
                 >
-                  <View className="flex-row items-center gap-1">
-                    <Typography
-                      weight="500"
-                      className={cn("text-sm", S.caption)}
-                    >
-                      Total Balance
-                    </Typography>
-                    <Ionicons
-                      name="chevron-forward"
-                      size={13}
-                      color={S.colors.caption}
-                    />
-                  </View>
-                  <View className="flex-row flex-wrap items-baseline gap-x-2">
-                    <Amount
-                      rolling
-                      hidden={hidden}
-                      weight="700"
-                      className={cn("leading-[120%] tracking-[-1.1px]", S.ink)}
-                      style={{ fontSize: size(40) }}
-                      amount={totalDisplay}
-                    />
-                    {dayChange !== null && <DayChange amount={dayChange} />}
-                  </View>
-                </HapticPressable>
+                  <HapticPressable
+                    accessibilityRole="link"
+                    accessibilityLabel={
+                      hidden
+                        ? "Total balance, hidden"
+                        : total === null
+                          ? "Total balance unavailable"
+                          : `Total balance, $${totalDisplay}`
+                    }
+                    accessibilityHint="Shows what it is made of"
+                    onPress={() => router.push("/balance")}
+                    className="self-start"
+                  >
+                    <View className="flex-row items-center gap-1">
+                      <Typography
+                        weight="500"
+                        className={cn("text-sm", S.caption)}
+                      >
+                        Total Balance
+                      </Typography>
+                      <Ionicons
+                        name="chevron-forward"
+                        size={13}
+                        color={S.colors.caption}
+                      />
+                    </View>
+                    <View className="flex-row flex-wrap items-baseline gap-x-2">
+                      <Amount
+                        rolling
+                        hidden={hidden}
+                        weight="700"
+                        className={cn(
+                          "leading-[120%] tracking-[-1.1px]",
+                          S.ink
+                        )}
+                        style={{ fontSize: size(40) }}
+                        amount={totalDisplay}
+                      />
+                      {dayChange !== null && <DayChange amount={dayChange} />}
+                    </View>
+                  </HapticPressable>
+                </View>
               )}
             </View>
 
@@ -359,20 +373,38 @@ function HomeScreenContent() {
               className="flex-row gap-2"
               style={{ marginBottom: size(SECTION_GAP) }}
             >
-              <ActionButton
-                primary
-                label="Add money"
-                onPress={showReceiveModal}
-              />
-              <ActionButton
-                label="Send"
-                onPress={() => gateSend(showSendModal)}
-              />
-              {swapEnabled && (
+              <View
+                ref={addMoneyTarget}
+                collapsable={false}
+                className="flex-1 flex-row"
+              >
                 <ActionButton
-                  label="Swap"
-                  onPress={() => router.push("/swap")}
+                  primary
+                  label="Add money"
+                  onPress={showReceiveModal}
                 />
+              </View>
+              <View
+                ref={sendTarget}
+                collapsable={false}
+                className="flex-1 flex-row"
+              >
+                <ActionButton
+                  label="Send"
+                  onPress={() => gateSend(showSendModal)}
+                />
+              </View>
+              {swapEnabled && (
+                <View
+                  ref={swapTarget}
+                  collapsable={false}
+                  className="flex-1 flex-row"
+                >
+                  <ActionButton
+                    label="Swap"
+                    onPress={() => router.push("/swap")}
+                  />
+                </View>
               )}
             </View>
 
