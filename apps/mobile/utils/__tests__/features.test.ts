@@ -11,6 +11,7 @@ const ALL_ON: Record<FeatureName, boolean> = {
   swap: true,
   earnDeposits: true,
   hideMyWallet: true,
+  guideNudges: true,
 };
 
 function memoryStore(initial?: string): FeatureStore & {

@@ -1,6 +1,6 @@
 import { formatRateLabel } from "@/utils/displayRates";
 
-export type NudgeKey = "earn" | "bank-payout";
+export type NudgeKey = "tour" | "earn" | "bank-payout";
 
 export interface Nudge {
   key: NudgeKey;
@@ -9,6 +9,8 @@ export interface Nudge {
 }
 
 export interface NudgeInputs {
+  /** The Home tour is on offer and has not been taken on this install. */
+  tourPending: boolean;
   /** Spendable dollars. Null until the balance has loaded. */
   cashUsd: number | null;
   earnUsd: number | null;
@@ -24,12 +26,22 @@ export interface NudgeInputs {
 /**
  * What the slot under the balance offers once the balance has something in
  * it. Things the Consumer has not tried yet come first; Earn is always there
- * behind them, so the slot is never empty, the way Fuse keeps its own.
+ * behind them, so the slot is never empty, the way Fuse keeps its own. The
+ * tour is offered ahead of all of it, and to an empty Account too, since that
+ * is who most needs showing around.
  */
 export function homeNudges(input: NudgeInputs): Nudge[] {
   const { cashUsd } = input;
-  if (cashUsd === null || cashUsd <= 0) return [];
-  const nudges: Nudge[] = [];
+  const nudges: Nudge[] = input.tourPending
+    ? [
+        {
+          key: "tour",
+          title: "New here? Take the tour",
+          subtitle: "Four quick stops around Home",
+        },
+      ]
+    : [];
+  if (cashUsd === null || cashUsd <= 0) return nudges;
 
   const earn: Nudge | null = input.earnDepositsEnabled
     ? {

@@ -74,19 +74,16 @@ const EXAMPLE_APY = 4;
 
 /**
  * Earn explained in five swipes, for someone who has never lent money
- * on-chain. Opens by itself on the first visit and from the help button after.
+ * on-chain. Opened from How it works on Earn, never by itself.
  */
 export function EarnGuide({
   visible,
-  firstVisit,
   apy,
   canDeposit,
   onClose,
   onDismissed,
 }: {
   visible: boolean;
-  /** The first visit can be skipped; a guide that was asked for is closed. */
-  firstVisit: boolean;
   /** Today's best rate in percent, or 0 while none has loaded. */
   apy: number;
   canDeposit: boolean;
@@ -117,8 +114,7 @@ export function EarnGuide({
     if (Platform.OS === "android") setIndex(page);
   };
 
-  const leaveLabel =
-    last && canDeposit ? "Not now" : firstVisit ? "Skip" : "Close";
+  const leaveLabel = last && canDeposit ? "Not now" : "Close";
 
   return (
     <Modal

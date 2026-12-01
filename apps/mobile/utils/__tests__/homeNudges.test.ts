@@ -1,6 +1,7 @@
 import { homeNudges, type NudgeInputs } from "@/utils/homeNudges";
 
 const base: NudgeInputs = {
+  tourPending: false,
   cashUsd: 120,
   earnUsd: 0,
   earnDepositsEnabled: true,
@@ -29,6 +30,19 @@ describe("homeNudges", () => {
   it("offers nothing while there is nothing to put to work", () => {
     expect(homeNudges({ ...base, cashUsd: 0 })).toEqual([]);
     expect(homeNudges({ ...base, cashUsd: null })).toEqual([]);
+  });
+
+  it("offers the tour first, and to an empty account too", () => {
+    const keys = (input: NudgeInputs) => homeNudges(input).map((n) => n.key);
+    expect(keys({ ...base, tourPending: true })).toEqual([
+      "tour",
+      "earn",
+      "bank-payout",
+    ]);
+    expect(keys({ ...base, tourPending: true, cashUsd: 0 })).toEqual(["tour"]);
+    expect(keys({ ...base, tourPending: true, cashUsd: null })).toEqual([
+      "tour",
+    ]);
   });
 
   it("keeps Earn behind what is new once money is in it", () => {
