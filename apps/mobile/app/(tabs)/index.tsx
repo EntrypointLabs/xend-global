@@ -1,9 +1,9 @@
-import { ScrollView, View } from "react-native";
+import { Alert, ScrollView, View } from "react-native";
 import { useResponsiveLayout } from "@/hooks/useResponsiveLayout";
 import { Typography } from "@/components/ui/atoms/Typography";
 import TabHeaderText from "@/components/ui/atoms/TabHeaderText";
 import { Ionicons } from "@expo/vector-icons";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 import { ScreenLayout } from "@/components/ui/layout";
 import { SendModal } from "@/components/ui/organisms/modals/SendModal";
@@ -38,6 +38,9 @@ import { useRouter } from "expo-router";
 import { useReferralAsk } from "@/hooks/useReferralAsk";
 import { BottomSheetModal } from "@gorhom/bottom-sheet";
 import { SendFlowModal } from "@/components/ui/organisms/send/SendFlowModal";
+import { onSendLink, takeSendLink } from "@/utils/sendLinks";
+import { resolveSendName } from "@/utils/pryddNames";
+import { NameLookupError } from "@/utils/solana";
 import type { SendMode } from "@/components/ui/organisms/send/bankAccount";
 import BalanceView from "@/components/BalanceView";
 import { cn } from "@/utils/cn";
@@ -135,6 +138,43 @@ function HomeScreenContent() {
   const { name: walletName } = useWalletName();
   const sendFlowModalRef = useRef<BottomSheetModal>(null);
   const [sendMode, setSendMode] = useState<SendMode>("crypto");
+  const [linkRecipient, setLinkRecipient] = useState<{
+    address: string;
+    label: string;
+  } | null>(null);
+
+  // A send link (prydd.co/send/<name>) opens Send on the amount step, with the
+  // name already looked up.
+  const sendLinkSeq = useRef(0);
+  useEffect(() => {
+    const open = () => {
+      const name = takeSendLink();
+      if (!name) return;
+      // Only the newest link may open Send: an older lookup that finishes
+      // late must not swap the recipient under the Consumer.
+      const seq = ++sendLinkSeq.current;
+      resolveSendName(name)
+        .then((address) => {
+          if (seq !== sendLinkSeq.current) return;
+          gateSend(() => {
+            setSendMode("crypto");
+            setLinkRecipient({ address, label: name });
+            sendFlowModalRef.current?.present();
+          });
+        })
+        .catch((err) => {
+          if (seq !== sendLinkSeq.current) return;
+          Alert.alert(
+            "Couldn't open Send",
+            err instanceof NameLookupError
+              ? err.message
+              : "Try again in a moment."
+          );
+        });
+    };
+    open();
+    return onSendLink(open);
+  }, [gateSend]);
   const qrCodeModalRef = useRef<BottomSheetModal>(null);
 
   const history = useBalanceHistory(total);
@@ -409,7 +449,8 @@ function HomeScreenContent() {
           <SendFlowModal
             ref={sendFlowModalRef}
             mode={sendMode}
-            onClose={() => {}}
+            linkRecipient={linkRecipient}
+            onClose={() => setLinkRecipient(null)}
           />
 
           <ReceiveModal

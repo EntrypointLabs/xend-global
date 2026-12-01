@@ -52,6 +52,8 @@ type AmountStepProps =
   | (StepProps & {
       mode: "crypto";
       recipient: string;
+      /** Shown in place of the address, when Send was opened for a name. */
+      recipientLabel?: string;
       /** The token being sent, chosen in the sheet the Send flow owns. */
       mint: string;
       onChooseToken: () => void;
@@ -84,12 +86,14 @@ function emptyUsdc(): HeldSwapToken {
 
 function CryptoAmountStep({
   recipient,
+  recipientLabel,
   mint,
   onChooseToken,
   onBack,
   onClose,
 }: StepProps & {
   recipient: string;
+  recipientLabel?: string;
   mint: string;
   onChooseToken: () => void;
 }) {
@@ -116,10 +120,10 @@ function CryptoAmountStep({
 
   return (
     <AmountPad
-      // A new token starts from an empty amount: digits typed for one
-      // token mean something else in another.
-      key={token.mint}
-      recipientLabel={truncateAddress(recipient)}
+      // A new token or recipient starts from an empty amount: digits typed
+      // for one mean something else for the other.
+      key={`${token.mint}:${recipient}`}
+      recipientLabel={recipientLabel ?? truncateAddress(recipient)}
       maxDecimals={token.decimals}
       // Fixed while a send is being prepared: a new token would remount the
       // pad and let a second send start beside the one being signed.
