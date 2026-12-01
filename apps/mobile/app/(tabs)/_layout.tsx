@@ -8,6 +8,7 @@ import { PendingChangeNotice } from "@/components/PendingChangeNotice";
 import { RecoveryChangeRunner } from "@/components/RecoveryChangeRunner";
 import { SpendingLimitChangeRunner } from "@/components/SpendingLimitChangeRunner";
 import { SwapAccessRunner } from "@/components/SwapAccessRunner";
+import { HomeTour } from "@/components/tour/HomeTour";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { CustomTabBar } from "@/components/ui/organisms";
 
@@ -46,6 +47,7 @@ export default function TabLayout() {
           }}
         />
       </Tabs>
+      <HomeTour />
       <AccountSetupReminder />
       <DeviceRotationRunner />
       <PrimaryRotationRunner />

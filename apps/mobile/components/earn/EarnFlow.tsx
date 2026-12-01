@@ -758,7 +758,7 @@ function DepositScreen({
  * left untouched, both on one scale from zero, so the gap is what leaving
  * costs.
  */
-function ProjectionChart({
+export function ProjectionChart({
   apy,
   amount,
   full,

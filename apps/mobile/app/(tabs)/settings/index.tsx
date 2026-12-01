@@ -33,6 +33,7 @@ import { useRouter } from "expo-router";
 import { useToast } from "@/contexts/ToastContext";
 import { useNotificationPreference } from "@/hooks/usePushRegistration";
 import { usePalette } from "@/hooks/usePalette";
+import { requestHomeTour } from "@/components/tour/targets";
 
 const PRYDD_TWITTER_URL = "https://x.com/pryddfinance";
 const PRIVACY_POLICY_URL = "https://www.prydd.co/legal/privacy-policy";
@@ -165,6 +166,14 @@ export default function SettingsScreen() {
           label: "Contact support",
           icon: require("@/assets/icons/support.png"),
           onPress: () => router.push("/settings/support" as never),
+        },
+        {
+          label: "Take the tour",
+          icon: require("@/assets/icons/tour.png"),
+          onPress: () => {
+            requestHomeTour();
+            router.navigate("/(tabs)" as never);
+          },
         },
         {
           label: "Your Prydd name",
