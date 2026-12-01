@@ -1,5 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, View, useWindowDimensions } from "react-native";
+import {
+  AccessibilityInfo,
+  Dimensions,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import Animated, {
   useAnimatedProps,
   useAnimatedStyle,
@@ -23,6 +28,7 @@ import {
   measureInWindow,
   measureTourTargets,
   onHomeTourRequest,
+  resetTourScroll,
   takeHomeTourRequest,
   type TourRect,
   type TourTargetId,
@@ -122,11 +128,18 @@ export function HomeTour() {
     const timer = setTimeout(
       async () => {
         if (!replay && (await guideSeen("home-tour"))) return;
+        await resetTourScroll();
         const origin = (await measureInWindow(root.current)) ?? { x: 0, y: 0 };
+        const viewport = Dimensions.get("window");
         const placed: PlacedStop[] = [];
         for (const stop of stopsFor(swapEnabled)) {
           const rect = await measureTourTargets(stop.targets);
-          if (rect) {
+          // A control that is still off screen is skipped, not pointed at.
+          const onScreen =
+            rect !== null &&
+            rect.y >= 0 &&
+            rect.y + rect.height <= viewport.height;
+          if (rect && onScreen) {
             placed.push({
               ...stop,
               hole: {

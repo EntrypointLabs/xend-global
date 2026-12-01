@@ -80,3 +80,24 @@ export function onHomeTourRequest(listener: () => void): () => void {
     replayListeners.delete(listener);
   };
 }
+
+let returnToTop: (() => void) | null = null;
+
+/**
+ * Home hands over a way to scroll itself back to the top. Every stop sits in
+ * the first screenful, so the tour only measures from there.
+ */
+export function registerTourScrollReset(reset: () => void): () => void {
+  returnToTop = reset;
+  return () => {
+    if (returnToTop === reset) returnToTop = null;
+  };
+}
+
+/** Scrolls Home to the top and resolves once the move has been laid out. */
+export function resetTourScroll(): Promise<void> {
+  returnToTop?.();
+  return new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+  );
+}

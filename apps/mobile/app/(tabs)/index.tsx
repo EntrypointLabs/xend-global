@@ -35,7 +35,10 @@ import {
 } from "@/components/ui/organisms/home/StatusCarousel";
 import { homeNudges, type NudgeKey } from "@/utils/homeNudges";
 import { useRouter } from "expo-router";
-import { useTourTarget } from "@/components/tour/targets";
+import {
+  registerTourScrollReset,
+  useTourTarget,
+} from "@/components/tour/targets";
 import { useReferralAsk } from "@/hooks/useReferralAsk";
 import { BottomSheetModal } from "@gorhom/bottom-sheet";
 import { SendFlowModal } from "@/components/ui/organisms/send/SendFlowModal";
@@ -126,6 +129,14 @@ function HomeScreenContent() {
   const { data: rates, isError: ratesFailed } = useDisplayRates();
   const countryCard = useCountryCard();
   const collapseOnScroll = useCollapseOnScroll();
+  const scrollRef = useRef<ScrollView>(null);
+  useEffect(
+    () =>
+      registerTourScrollReset(() =>
+        scrollRef.current?.scrollTo({ y: 0, animated: false })
+      ),
+    []
+  );
 
   // Everything the Consumer owns, in USD: cash, investments and Earn. The Card
   // joins this sum when it holds a balance of its own.
@@ -225,6 +236,7 @@ function HomeScreenContent() {
           {/* The gutter lives inside the scroll view. Outside it, the view's own
           bounds would shear the shadows off at the screen's left and right. */}
           <ScrollView
+            ref={scrollRef}
             {...collapseOnScroll}
             // The scroll view clips what it draws, so it starts higher and
             // pads back down: the hide-balance glass and its shadow get room
