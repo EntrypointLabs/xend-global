@@ -96,8 +96,8 @@ describe("naira ramp helpers", () => {
       decimals: currency === "NGN" ? 2 : 6,
     });
     const route = {
-      id: "paycrest:usdc-ngn",
-      provider: "paycrest",
+      id: "paj:usdc-ngn",
+      provider: "paj",
       direction: "send",
       environment: "production",
       sourceCurrency: "USDC",

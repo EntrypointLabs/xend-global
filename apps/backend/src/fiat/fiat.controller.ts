@@ -12,7 +12,7 @@ import { ConsumerAuthGuard } from '../auth/consumer-auth.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { FiatService } from './fiat.service';
 import { FiatVerificationService } from './verification/verification.service';
-import { PayoutBanksService } from './providers/paycrest/payout-banks.service';
+import { PayoutBanksService } from './providers/payout-banks.service';
 import {
   AccountNumberParam,
   BankAccountLookupRequest,

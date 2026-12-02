@@ -6,7 +6,7 @@ import { DbService } from '../db/db.service';
 import { fiatOrders, smartAccounts, transfers } from '../db/schema';
 import type { FiatMoney, FiatStatus } from './fiat-provider.interface';
 import type { FiatOrder } from './fiat.types';
-import { bankLogoKey } from './providers/paycrest/bank-logos';
+import { bankLogoKey } from './providers/bank-logos';
 
 /** What Activity needs to show a ramp transfer in naira rather than as a token move. */
 export interface RampDetails {

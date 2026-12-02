@@ -1,4 +1,4 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import type {
   FiatProvider,
   FiatQuoteSide,
@@ -17,7 +17,7 @@ import {
   usdcToFiat,
 } from '../../rate-math';
 import { PaycrestClient, PaycrestRequestError } from './paycrest.client';
-import { PayoutBanksService } from './payout-banks.service';
+import { payoutNarration } from '../payout-narration';
 
 const ROUTE_ID = 'paycrest:usdc-ngn';
 // /rates carries no quote id or expiry, so the preview carries our own.
@@ -45,10 +45,7 @@ export class PaycrestFiatProvider implements FiatProvider {
   readonly name = 'paycrest';
   private readonly logger = new Logger(PaycrestFiatProvider.name);
 
-  constructor(
-    private readonly paycrest: PaycrestClient,
-    @Optional() private readonly banks?: PayoutBanksService,
-  ) {}
+  constructor(private readonly paycrest: PaycrestClient) {}
 
   // eslint-disable-next-line @typescript-eslint/require-await
   async routes(): Promise<FiatRoute[]> {
@@ -179,7 +176,6 @@ export class PaycrestFiatProvider implements FiatProvider {
         502,
       );
     }
-    const bankName = await this.bankName(bankCode);
     return {
       reference: created.id,
       status: 'awaiting_payment',
@@ -194,7 +190,6 @@ export class PaycrestFiatProvider implements FiatProvider {
         },
         payoutAccountName: accountName,
         payoutBankCode: bankCode,
-        ...(bankName ? { payoutBankName: bankName } : {}),
         payoutAccountNumber: accountNumber,
         expiresAt: account.validUntil,
       },
@@ -223,16 +218,6 @@ export class PaycrestFiatProvider implements FiatProvider {
       ...(order.txHash ? { signature: order.txHash } : {}),
       ...(refund?.tx_hash ? { refundSignature: refund.tx_hash } : {}),
     };
-  }
-
-  /** Decoration for Activity: an order never fails for want of a bank name. */
-  private async bankName(code: string): Promise<string | undefined> {
-    try {
-      const { banks } = (await this.banks?.list()) ?? { banks: [] };
-      return banks.find((bank) => bank.code === code)?.name;
-    } catch {
-      return undefined;
-    }
   }
 
   private async rate(usdc: bigint): Promise<QuoteReference> {
@@ -321,19 +306,3 @@ export function paycrestStatus(status: string): FiatStatus | null {
       return null;
   }
 }
-
-/**
- * The narration on the recipient's bank alert. Nigerian banks cut it short and
- * reject unusual characters, so it is kept plain and brief.
- */
-export function payoutNarration(note: string | undefined): string {
-  const plain = (note ?? '')
-    .replace(/[^A-Za-z0-9 .,'&()/-]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, NARRATION_MAX)
-    .trim();
-  return plain || 'Prydd transfer';
-}
-
-const NARRATION_MAX = 60;

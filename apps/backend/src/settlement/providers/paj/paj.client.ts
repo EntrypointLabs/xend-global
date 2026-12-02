@@ -171,6 +171,10 @@ export class PajClient {
       bankCode: string;
       accountNumber: string;
       mint?: string;
+      /** Text on the recipient's bank statement. */
+      narration?: string;
+      /** Echoed back on reads and webhooks; PAJ does not dedupe on it. */
+      referenceId?: string;
     },
   ): Promise<PajTransaction> {
     return TransactionSchema.parse(
@@ -182,6 +186,8 @@ export class PajClient {
           mint: input.mint ?? SOLANA_USDC_MINT,
           bankCode: input.bankCode,
           accountNumber: input.accountNumber,
+          ...(input.narration ? { narration: input.narration } : {}),
+          ...(input.referenceId ? { referenceId: input.referenceId } : {}),
           ...rampAmounts(input),
         },
         timeoutMs: REGISTRATION_TIMEOUT_MS,
