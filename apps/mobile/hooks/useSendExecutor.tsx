@@ -24,6 +24,7 @@ import { toRawAmount, WRAPPED_SOL_MINT } from "@/utils/swap";
 import { getUsdcMint } from "@/utils/cluster";
 import { showToast } from "@/utils/toast";
 import {
+  bankOrderFundable,
   fiatErrorCode,
   fiatErrorMessage,
   minorToPlain,
@@ -58,6 +59,8 @@ const TOO_SLOW = "This took too long. Nothing has been sent.";
 const UNKNOWN_OUTCOME =
   "We could not tell whether it went through. Sending again cannot send twice.";
 const SOMETHING_WRONG = "Something went wrong. Nothing has been sent.";
+const BANK_ORDER_EXPIRED =
+  "This transfer timed out. Nothing has been sent. Go back and try again.";
 const EMPTY_ADDRESS_NEEDS_MORE_SOL =
   "That address is empty, so it needs at least 0.00089 SOL to open. Send a little more.";
 const TOKEN_CANNOT_BE_SENT =
@@ -507,6 +510,8 @@ export function useSendExecutor() {
       const { depositAddress, depositAmount } = order.instructions;
       if (!depositAddress || !depositAmount)
         return { status: "failed", reason: SOMETHING_WRONG };
+      if (!bankOrderFundable(order))
+        return { status: "failed", reason: BANK_ORDER_EXPIRED };
       const start = await sendCrypto(
         depositAddress,
         minorToPlain(depositAmount.amountMinor, depositAmount.decimals)
