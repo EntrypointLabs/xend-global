@@ -432,8 +432,7 @@ function SwapScreen() {
               accessibilityRole="button"
               accessibilityLabel={key === "⌫" ? "Delete" : key}
               onPress={() => press(key)}
-              // A keypad is picking, not committing; impact on every digit is noise.
-              feedback="selection"
+              feedback="key"
               scaleOnPress={false}
               className="w-1/3 items-center py-4"
             >
