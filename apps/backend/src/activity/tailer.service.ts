@@ -286,9 +286,23 @@ function describeRampArrival(
   const minor = BigInt(ramp.fiatAmountMinor);
   const fraction = (minor % scale).toString().padStart(ramp.fiatDecimals, '0');
   const naira = `₦${groupDigits(minor / scale)}${/[1-9]/.test(fraction) ? `.${fraction}` : ''}`;
-  return evt.decimals === null
-    ? naira
-    : `${naira} (${describeDollars(evt.amountRaw, evt.decimals)})`;
+  if (evt.decimals === null) return naira;
+  return ramp.tokenMint === null
+    ? `${naira} (${describeDollars(evt.amountRaw, evt.decimals)})`
+    : `${naira} (${describeTokenAmount(evt.amountRaw, evt.decimals)} ${ramp.tokenSymbol})`;
+}
+
+/** A token amount trimmed to at most six decimal places, without trailing zeros. */
+function describeTokenAmount(amountRaw: bigint, decimals: number): string {
+  const scale = 10n ** BigInt(decimals);
+  const raw = amountRaw;
+  const shown = Math.min(decimals, 6);
+  const fraction = (raw % scale)
+    .toString()
+    .padStart(decimals, '0')
+    .slice(0, shown)
+    .replace(/0+$/, '');
+  return `${groupDigits(raw / scale)}${fraction ? `.${fraction}` : ''}`;
 }
 
 function groupDigits(value: bigint): string {

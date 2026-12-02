@@ -8,6 +8,8 @@ import type { FiatOrder, FiatQuote, StoredFiatOrder } from './fiat.types';
 import { FiatError } from './fiat.errors';
 import type { FiatVerificationService } from './verification/verification.service';
 import { decimalToMinor, minorToDecimal } from './fiat-money';
+import type { FiatReceiveToken, FiatRoute } from './fiat-provider.interface';
+import { FiatReceiveTokens, SOLANA_USDC_MINT } from './receive-tokens';
 
 jest.mock('./fiat.repository', () => ({ FIAT_STORE: Symbol('test-store') }));
 
@@ -559,5 +561,195 @@ describe('FiatService real ramp orders', () => {
     const updated = await service.refreshFromOrderHook(order.id, token);
     expect(updated).not.toBe('rejected');
     expect((updated as FiatOrder).status).toBe('completed');
+  });
+});
+
+describe('FiatService buying a Swap token with naira', () => {
+  const VAULT = '4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T';
+  const USDT: FiatReceiveToken = {
+    mint: 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB',
+    symbol: 'USDT',
+    decimals: 6,
+  };
+  const UNLISTED = '11111111111111111111111111111111';
+  class RampStore extends MemoryStore {
+    async vault(): Promise<string | null> {
+      return VAULT;
+    }
+  }
+  const route: FiatRoute = {
+    id: 'paj:ngn-usdc',
+    provider: 'paj',
+    direction: 'receive',
+    environment: 'production',
+    sourceCurrency: 'NGN',
+    destinationCurrency: 'USDC',
+    network: 'solana',
+    quoteAvailable: true,
+    orderAvailable: true,
+    accountKinds: ['temporary'],
+    holdsFiat: false,
+    thirdPartyPayments: 'unknown',
+    receiveAnyToken: true,
+  };
+  const usdc = {
+    currency: 'USDC' as const,
+    amountMinor: '1000000',
+    decimals: 6 as const,
+  };
+  const ramp = {
+    name: 'paj',
+    routes: async () => [route],
+    quote: jest.fn(
+      async (
+        _r: unknown,
+        amountMinor: string,
+        _side?: unknown,
+        receive?: FiatReceiveToken,
+      ) => ({
+        reference: 'r',
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        debit: { currency: 'NGN' as const, amountMinor, decimals: 2 as const },
+        ...(receive
+          ? {
+              credit: {
+                currency: receive.symbol,
+                amountMinor: '999000',
+                decimals: receive.decimals,
+                mint: receive.mint,
+                estimated: true as const,
+              },
+              usdcEquivalent: usdc,
+            }
+          : { credit: usdc }),
+        fees: [],
+        fields: [],
+        paymentStep: 'manual_transfer' as const,
+      }),
+    ),
+    createOrder: jest.fn(async (input: { idempotencyKey: string }) => ({
+      reference: `ref-${input.idempotencyKey}`,
+      status: 'awaiting_payment' as const,
+      instructions: {
+        kind: 'bank_transfer' as const,
+        message: 'pay',
+        accountNumber: '9912345678',
+        expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+      },
+    })),
+    getOrder: jest.fn(async () => null),
+  };
+  const resolve = jest.fn(async (mint: string) => {
+    if (mint === USDT.mint) return USDT;
+    throw new FiatError('RECEIVE_TOKEN_UNSUPPORTED', 'no');
+  });
+  let settings: Record<string, string>;
+  let service: FiatService;
+  const make = (simulator = false) => {
+    const config = { get: (key: string) => settings[key] } as ConfigService;
+    return new FiatService(
+      new FiatProviderRegistry(
+        simulator ? [new SimulatorFiatProvider()] : [ramp],
+        config,
+      ),
+      new RampStore(),
+      {
+        verifiedExternalUserId: async () => null,
+      } as unknown as FiatVerificationService,
+      config,
+      { resolve } as unknown as FiatReceiveTokens,
+    );
+  };
+  beforeEach(() => {
+    ramp.quote.mockClear();
+    ramp.createOrder.mockClear();
+    resolve.mockClear();
+    settings = { NODE_ENV: 'test', FIAT_ENABLED_PROVIDERS: 'paj,simulator' };
+    service = make();
+  });
+  const quote = (receiveMint?: string) =>
+    service.quote('ada', {
+      routeId: 'paj:ngn-usdc',
+      amountMinor: '1000000',
+      ...(receiveMint ? { receiveMint } : {}),
+    });
+
+  it('stores the token, its decimals and mint as an estimated credit', async () => {
+    const quoted = await quote(USDT.mint);
+    expect(ramp.quote).toHaveBeenCalledWith(route, '1000000', 'debit', USDT);
+    expect(quoted.credit).toEqual({
+      currency: 'USDT',
+      amountMinor: '999000',
+      decimals: 6,
+      mint: USDT.mint,
+      estimated: true,
+    });
+    expect(quoted.usdcEquivalent).toEqual(usdc);
+    const order = await service.create('ada', {
+      quoteId: quoted.id,
+      idempotencyKey: 'key-usdt-1',
+      fields: {},
+    });
+    expect(order.quote.credit).toMatchObject({ currency: 'USDT' });
+    const [input] = ramp.createOrder.mock.calls[0] as unknown as [
+      { quote: FiatQuote },
+    ];
+    expect(input.quote.credit).toMatchObject({ mint: USDT.mint });
+  });
+
+  it('quotes USDC exactly as before when no token, or USDC itself, is named', async () => {
+    for (const mint of [undefined, SOLANA_USDC_MINT]) {
+      ramp.quote.mockClear();
+      const quoted = await quote(mint);
+      expect(ramp.quote).toHaveBeenCalledWith(route, '1000000', 'debit');
+      expect(quoted.credit).toEqual(usdc);
+      expect(quoted).not.toHaveProperty('usdcEquivalent');
+    }
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it('refuses a mint that is not on the Swap list', async () => {
+    await expect(quote(UNLISTED)).rejects.toEqual(
+      errorCode('RECEIVE_TOKEN_UNSUPPORTED'),
+    );
+    expect(ramp.quote).not.toHaveBeenCalled();
+  });
+
+  it('refuses a token on a route that only delivers USDC', async () => {
+    service = make(true);
+    await expect(
+      service.quote('ada', {
+        routeId: 'simulator:receive',
+        amountMinor: '1000000',
+        receiveMint: USDT.mint,
+      }),
+    ).rejects.toEqual(errorCode('RECEIVE_TOKEN_UNSUPPORTED'));
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it('refuses a token amount fixed on the credit side', async () => {
+    await expect(
+      service.quote('ada', {
+        routeId: 'paj:ngn-usdc',
+        amountMinor: '1000000',
+        side: 'credit',
+        receiveMint: USDT.mint,
+      }),
+    ).rejects.toEqual(errorCode('UNSUPPORTED_QUOTE'));
+  });
+
+  it('rejects a provider credit that is not the token asked for', async () => {
+    ramp.quote.mockImplementationOnce(async (_r, amountMinor) => ({
+      reference: 'r',
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      debit: { currency: 'NGN' as const, amountMinor, decimals: 2 as const },
+      credit: usdc,
+      fees: [],
+      fields: [],
+      paymentStep: 'manual_transfer' as const,
+    }));
+    await expect(quote(USDT.mint)).rejects.toEqual(
+      errorCode('INVALID_PROVIDER_QUOTE'),
+    );
   });
 });

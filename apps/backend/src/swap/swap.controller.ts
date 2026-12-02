@@ -30,6 +30,7 @@ import {
   SwapPriceMovedError,
   SwapQuoteExpiredError,
   SwapUnavailableError,
+  SwapPayoutUnavailableError,
 } from './swap.errors';
 import { SwapService } from './swap.service';
 import {
@@ -104,7 +105,11 @@ export class SwapController {
     dto: SwapPrepareRequest,
   ) {
     try {
-      return await this.swaps.prepare(req.user.userId, dto.quoteId);
+      return await this.swaps.prepare(
+        req.user.userId,
+        dto.quoteId,
+        dto.payFiatOrderId,
+      );
     } catch (err) {
       mapServiceError(err);
     }
@@ -131,6 +136,7 @@ const STATUS = new Map<string, HttpStatus>([
   ['ACCOUNT_NEEDS_UPDATE', HttpStatus.CONFLICT],
   ['SWAP_MISMATCH', HttpStatus.BAD_REQUEST],
   ['SWAP_UNAVAILABLE', HttpStatus.SERVICE_UNAVAILABLE],
+  ['PAYOUT_UNAVAILABLE', HttpStatus.CONFLICT],
 ]);
 
 function mapServiceError(err: unknown): never {
@@ -140,7 +146,8 @@ function mapServiceError(err: unknown): never {
     err instanceof SwapPriceMovedError ||
     err instanceof AccountNeedsUpdateError ||
     err instanceof SwapMismatchError ||
-    err instanceof SwapUnavailableError
+    err instanceof SwapUnavailableError ||
+    err instanceof SwapPayoutUnavailableError
   ) {
     throw new HttpException(
       { code: err.code, message: err.message },

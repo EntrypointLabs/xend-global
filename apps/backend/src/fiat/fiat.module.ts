@@ -43,6 +43,11 @@ import { PayoutBanksService } from './providers/paycrest/payout-banks.service';
 import { FiatVerificationService } from './verification/verification.service';
 import { FiatWebhookController } from './fiat-webhook.controller';
 import { PajModule } from '../settlement/providers/paj/paj.module';
+import { JupiterSwapAdapter } from '../swap/jupiter-swap.adapter';
+import { JupiterSwapTokensAdapter } from '../swap/jupiter-swap-tokens.adapter';
+import { SWAP_PROVIDER } from '../swap/swap.interface';
+import { SWAP_TOKEN_DIRECTORY } from '../swap/swap-tokens.interface';
+import { FiatReceiveTokens } from './receive-tokens';
 
 @Module({
   imports: [SolanaModule, PajModule],
@@ -82,6 +87,10 @@ import { PajModule } from '../settlement/providers/paj/paj.module';
     PaycrestFiatProvider,
     PayoutBanksService,
     FiatVerificationService,
+    FiatReceiveTokens,
+    // SwapModule exports neither, so naira deposits keep their own instances.
+    { provide: SWAP_PROVIDER, useClass: JupiterSwapAdapter },
+    { provide: SWAP_TOKEN_DIRECTORY, useClass: JupiterSwapTokensAdapter },
     { provide: FIAT_STORE, useClass: PgFiatStore },
     {
       provide: FIAT_PROVIDERS,

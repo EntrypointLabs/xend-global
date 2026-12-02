@@ -231,6 +231,108 @@ describe("checkSwap", () => {
   });
 });
 
+describe("checkSwap with a payment to the payout partner", () => {
+  const partner = key();
+  const sold = () => route(key(), USDC, 100_000_000n, 69_000_000n);
+  const openPartnerAccount = (owner = partner) =>
+    new TransactionInstruction({
+      programId: ASSOCIATED_TOKEN_PROGRAM_ID,
+      keys: [
+        { pubkey: feePayer, isSigner: true, isWritable: true },
+        {
+          pubkey: associatedTokenAddress(owner, USDC, TOKEN_PROGRAM_ID),
+          isSigner: false,
+          isWritable: true,
+        },
+        { pubkey: owner, isSigner: false, isWritable: false },
+        { pubkey: USDC, isSigner: false, isWritable: false },
+        { pubkey: SYSTEM_PROGRAM_ID, isSigner: false, isWritable: false },
+        { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+      ],
+      data: Buffer.from([1]),
+    });
+  const sale = (
+    ix: TransactionInstruction,
+    amount = 68_000_000n,
+    to = partner
+  ) =>
+    compile([
+      openPartnerAccount(to),
+      buildSwap({
+        addresses,
+        policy,
+        signers: [primary, approval],
+        route: ix,
+        payment: {
+          to,
+          mint: USDC,
+          tokenProgram: TOKEN_PROGRAM_ID,
+          decimals: 6,
+          amount,
+        },
+      }),
+    ]);
+  const expectedSale = (ix: TransactionInstruction): ExpectedSwap => ({
+    ...quoted,
+    inputMint: ix.keys[7]!.pubkey.toBase58(),
+    outputMint: USDC.toBase58(),
+    quotedAmountOutRaw: "69000000",
+    payment: {
+      to: partner.toBase58(),
+      mint: USDC.toBase58(),
+      amountRaw: "68000000",
+    },
+  });
+
+  it("accepts the sale with the payment on screen", () => {
+    const ix = sold();
+    expect(checkSwap(sale(ix), expectedSale(ix), [])).toBeNull();
+  });
+
+  it("refuses a payment nobody expected", () => {
+    const ix = sold();
+    expect(
+      checkSwap(sale(ix), { ...expectedSale(ix), payment: undefined }, [])
+    ).toBe("it pays someone it should not");
+  });
+
+  it("refuses a swap missing the payment it was meant to make", () => {
+    const ix = sold();
+    expect(
+      checkSwap(swap(ix, { unwrapOutput: false }), expectedSale(ix), [])
+    ).toBe("it does not make the payment");
+  });
+
+  it("refuses a payment to someone else", () => {
+    const ix = sold();
+    expect(checkSwap(sale(ix, 68_000_000n, key()), expectedSale(ix), [])).toBe(
+      "it pays someone other than the payout partner"
+    );
+  });
+
+  it("refuses a payment of a different amount", () => {
+    const ix = sold();
+    expect(checkSwap(sale(ix, 69_000_000n), expectedSale(ix), [])).toBe(
+      "it pays out a different amount"
+    );
+  });
+
+  it("refuses a payment in a different currency", () => {
+    const ix = sold();
+    const expected = expectedSale(ix);
+    expect(
+      checkSwap(
+        sale(ix),
+        {
+          ...expected,
+          payment: { ...expected.payment!, mint: key().toBase58() },
+        },
+        []
+      )
+    ).toBe("it pays out a different currency");
+  });
+});
+
 describe("checkSwapAccess", () => {
   const account = {
     vault: addresses.vault.toBase58(),

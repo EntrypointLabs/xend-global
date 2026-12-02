@@ -10,6 +10,8 @@ import {
   paycrestStatus,
 } from './paycrest/paycrest-fiat.provider';
 import type { FiatRoute } from '../fiat-provider.interface';
+import { FiatError } from '../fiat.errors';
+import type { FiatReceiveTokens } from '../receive-tokens';
 
 const VAULT = '4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T';
 const DEPOSIT = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU';
@@ -140,6 +142,102 @@ describe('PAJ naira deposits', () => {
     const timeout = new Error('aborted');
     client.createOnramp.mockRejectedValueOnce(timeout);
     await expect(create()).rejects.toBe(timeout);
+  });
+
+  describe('buying another token', () => {
+    const USDT = {
+      mint: 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB',
+      symbol: 'USDT',
+      decimals: 6,
+    };
+    let estimate: jest.Mock;
+    let buyer: PajFiatProvider;
+
+    beforeEach(() => {
+      estimate = jest.fn().mockResolvedValue(31_240_000n);
+      buyer = new PajFiatProvider(
+        client as unknown as PajClient,
+        config({ PAJ_API_KEY: 'key' }),
+        { estimate } as unknown as FiatReceiveTokens,
+      );
+    });
+
+    it('advertises it on the route', () => {
+      expect(route.receiveAnyToken).toBe(true);
+    });
+
+    it('estimates the token for the USDC PAJ prices the naira at', async () => {
+      const quote = await buyer.quote(route, '5000000', 'debit', USDT);
+      expect(estimate).toHaveBeenCalledWith(31_250_000n, USDT);
+      expect(quote.credit).toEqual({
+        currency: 'USDT',
+        amountMinor: '31240000',
+        decimals: 6,
+        mint: USDT.mint,
+        estimated: true,
+      });
+      expect(quote.usdcEquivalent).toEqual({
+        currency: 'USDC',
+        amountMinor: '31250000',
+        decimals: 6,
+      });
+    });
+
+    it('refuses a token nothing can price', async () => {
+      estimate.mockRejectedValue(new FiatError('NO_PRICE', 'no price'));
+      await expect(
+        buyer.quote(route, '5000000', 'debit', USDT),
+      ).rejects.toEqual(errorCode('NO_PRICE'));
+    });
+
+    it('asks PAJ for the token when opening the deposit', async () => {
+      client.createOnramp.mockResolvedValue({
+        id: 'paj-usdt',
+        status: 'INIT',
+        fiatAmount: 50000,
+        accountNumber: '9912345678',
+        accountName: 'Paj Inc.',
+        bank: 'Nombank MFB',
+      });
+      const quote = await buyer.quote(route, '5000000', 'debit', USDT);
+      await buyer.createOrder({
+        idempotencyKey: 'order-usdt',
+        route,
+        quote,
+        fields: {},
+        destinationAddress: VAULT,
+      });
+      expect(client.createOnramp).toHaveBeenCalledWith(
+        expect.objectContaining({ fiatAmount: 50000, mint: USDT.mint }),
+      );
+    });
+
+    it('leaves the USDC deposit as it was', async () => {
+      client.createOnramp.mockResolvedValue({
+        id: 'paj-usdc',
+        status: 'INIT',
+        fiatAmount: 50000,
+        accountNumber: '9912345678',
+        accountName: 'Paj Inc.',
+        bank: 'Nombank MFB',
+      });
+      const quote = await buyer.quote(route, '5000000');
+      expect(quote.credit).toEqual({
+        currency: 'USDC',
+        amountMinor: '31250000',
+        decimals: 6,
+      });
+      expect(quote).not.toHaveProperty('usdcEquivalent');
+      expect(estimate).not.toHaveBeenCalled();
+      await buyer.createOrder({
+        idempotencyKey: 'order-usdc',
+        route,
+        quote,
+        fields: {},
+        destinationAddress: VAULT,
+      });
+      expect(client.createOnramp.mock.calls[0][0]).not.toHaveProperty('mint');
+    });
   });
 
   it('maps PAJ order states, treating ERROR as needing attention', () => {

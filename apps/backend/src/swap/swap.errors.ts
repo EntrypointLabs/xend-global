@@ -57,3 +57,12 @@ export class SwapMismatchError extends Error {
     this.name = 'SwapMismatchError';
   }
 }
+
+/** The payout order a swap was asked to pay is not one it can pay. */
+export class SwapPayoutUnavailableError extends Error {
+  readonly code = 'PAYOUT_UNAVAILABLE';
+  constructor(message: string) {
+    super(message);
+    this.name = 'SwapPayoutUnavailableError';
+  }
+}
