@@ -1,33 +1,90 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 
 import HapticPressable from "@/components/ui/atoms/HapticPressable";
 import { TokenMark } from "@/components/ui/atoms/TokenMark";
 import { Typography } from "@/components/ui/atoms/Typography";
 import { FeatureScreen } from "@/components/ui/feature/FeatureScreen";
+import { PillButton } from "@/components/ui/kit";
 import { useBalances } from "@/hooks/useBalances";
 import { useDisplayRates } from "@/hooks/useDisplayRates";
 import { usePalette } from "@/hooks/usePalette";
+import { apiClient } from "@/utils/apiClient";
 import { cn } from "@/utils/cn";
 import { getUsdcMint } from "@/utils/cluster";
 import { displayMoney } from "@/utils/display-money";
+import {
+  type FiatLimits,
+  nairaAllowanceKnown,
+  nairaLimitState,
+} from "@/utils/fiat";
 import { NAIRA_TOKEN, usdcForNaira } from "@/utils/nairaSwap";
 import { formatRawAmountShort, type SwapToken } from "@/utils/swap";
 import { useSwapPair } from "@/utils/swapPair";
 
+type Mark = Pick<SwapToken, "mint" | "symbol" | "iconUrl">;
+type Route = "/swap/review" | "/swap/deposit";
+
+/** Set while an option cannot be used: why, and the step that would fix it. */
+interface Blocked {
+  reason: string;
+  fix?: { text: string; onPress: () => void };
+}
+
+interface Option {
+  route: Route;
+  mark: Mark;
+  title: string;
+  meta: string;
+  blocked?: Blocked;
+}
+
+function ngn(minor: string | bigint) {
+  return displayMoney("NGN", minor.toString());
+}
+
+/**
+ * Why a bank transfer cannot cover this amount today, or null when it can.
+ * `canRaise` is whether verifying would make room for it.
+ */
+function bankBlock(limits: FiatLimits, amountMinor: bigint) {
+  const state = nairaLimitState(limits, "receive", amountMinor);
+  if (state === "ok") return null;
+  const left = nairaAllowanceKnown(limits, "receive") ?? 0n;
+  if (state === "verify") {
+    return {
+      reason: `Only ${ngn(left)} left on today's limit.`,
+      canRaise: true,
+    };
+  }
+  return {
+    reason:
+      limits.verified || !limits.verifiedLimitMinor
+        ? `Only ${ngn(left)} left today. More frees up as the 24 hours pass.`
+        : `Over the ${ngn(limits.verifiedLimitMinor)} daily maximum. Try a smaller amount.`,
+    canRaise: false,
+  };
+}
+
 /**
  * Where the naira for a purchase comes from: dollars already in the Account,
- * or a transfer from a bank. Choosing one opens its review.
+ * or a transfer from a bank. Picking one and continuing opens its review.
  */
 export default function FundNairaSwap() {
   const router = useRouter();
   const { naira: nairaParam } = useLocalSearchParams<{ naira: string }>();
   const naira = Number(nairaParam) || 0;
+  const amountMinor = BigInt(Math.round(naira * 100));
   const { receive } = useSwapPair();
   const { tokens } = useBalances();
   const { data: rates } = useDisplayRates();
+  const limits = useQuery({
+    queryKey: ["fiat", "limits"],
+    queryFn: () => apiClient.fiatLimits(),
+  });
   const usdcMint = getUsdcMint();
 
   const usdcNeeded = usdcForNaira(naira, rates?.perUsd.NGN ?? 0);
@@ -37,93 +94,175 @@ export default function FundNairaSwap() {
   );
   const enoughUsdc =
     usdcNeeded !== "0" && BigInt(usdcHeld) >= BigInt(usdcNeeded);
-  // Buying USDC with USDC is no purchase at all.
-  const offerUsdc = receive.mint !== usdcMint;
+  const block = limits.data ? bankBlock(limits.data, amountMinor) : null;
 
-  const go = (pathname: "/swap/review" | "/swap/deposit") =>
-    router.push({ pathname, params: { naira: String(naira) } });
+  const options: Option[] = [];
+  // Buying USDC with USDC is no purchase at all.
+  if (receive.mint !== usdcMint) {
+    options.push({
+      route: "/swap/review",
+      mark: { mint: usdcMint, symbol: "USDC", iconUrl: null },
+      title: "Use my USDC",
+      meta: `Instant · ${formatRawAmountShort(usdcNeeded, 6, 2)} USDC`,
+      blocked: enoughUsdc
+        ? undefined
+        : {
+            reason: `You have ${formatRawAmountShort(usdcHeld, 6, 2)} USDC, not enough for this.`,
+          },
+    });
+  }
+  options.push({
+    route: "/swap/deposit",
+    mark: NAIRA_TOKEN,
+    title: "Bank transfer",
+    meta: limits.data
+      ? "About 5 min · Any Nigerian bank app"
+      : "Checking your limit…",
+    blocked: block
+      ? {
+          reason: block.reason,
+          fix: block.canRaise
+            ? {
+                text: "Raise my limit",
+                onPress: () => router.push("/verify-identity"),
+              }
+            : undefined,
+        }
+      : undefined,
+  });
+
+  const usable = (option: Option) =>
+    !option.blocked &&
+    (option.route !== "/swap/deposit" || limits.data !== undefined);
+  const [picked, setPicked] = useState<Route | null>(null);
+  const firstUsable = options.find(usable)?.route ?? null;
+  const selected =
+    picked && options.some((o) => o.route === picked && usable(o))
+      ? picked
+      : firstUsable;
+
+  const proceed = () => {
+    if (!selected) return;
+    router.push({ pathname: selected, params: { naira: String(naira) } });
+  };
 
   return (
-    <FeatureScreen leave="back">
+    <FeatureScreen
+      leave="back"
+      footer={
+        <PillButton title="Continue" disabled={!selected} onPress={proceed} />
+      }
+    >
       <Typography
         accessibilityRole="header"
-        variant="h5"
         weight="700"
-        className="mt-2 tracking-[-0.4px] text-ink"
+        className="mt-2 text-[30px] leading-[36px] tracking-[-0.8px] text-ink"
       >
         How do you want to pay?
       </Typography>
-      <Typography variant="title2" className="mt-1 text-foreground/55">
-        {`${displayMoney("NGN", String(naira * 100))} for ${receive.symbol}`}
+      <Typography
+        weight="500"
+        className="mt-2 text-[14px] leading-[20px] text-foreground/55"
+      >
+        {`${ngn(amountMinor)} for ${receive.symbol}`}
       </Typography>
 
-      <View className="mt-8 gap-3">
-        {offerUsdc ? (
-          <PaymentOption
-            mark={{ mint: usdcMint, symbol: "USDC", iconUrl: null }}
-            title="Use my USDC"
-            body={
-              enoughUsdc
-                ? `Instant · ${formatRawAmountShort(usdcNeeded, 6, 2)} USDC from your balance`
-                : `You have ${formatRawAmountShort(usdcHeld, 6, 2)} USDC, not enough`
-            }
-            disabled={!enoughUsdc}
-            onPress={() => go("/swap/review")}
+      <View accessibilityRole="radiogroup" className="mt-8 gap-3">
+        {options.map((option) => (
+          <PayOption
+            key={option.route}
+            option={option}
+            selected={selected === option.route}
+            disabled={!usable(option)}
+            onSelect={() => setPicked(option.route)}
           />
-        ) : null}
-        <PaymentOption
-          mark={NAIRA_TOKEN}
-          title="Bank transfer"
-          body="About 5 min · From any bank app"
-          onPress={() => go("/swap/deposit")}
-        />
+        ))}
       </View>
     </FeatureScreen>
   );
 }
 
-function PaymentOption({
-  mark,
-  title,
-  body,
-  disabled = false,
-  onPress,
+function PayOption({
+  option,
+  selected,
+  disabled,
+  onSelect,
 }: {
-  mark: Pick<SwapToken, "mint" | "symbol" | "iconUrl">;
-  title: string;
-  body: string;
-  disabled?: boolean;
-  onPress: () => void;
+  option: Option;
+  selected: boolean;
+  disabled: boolean;
+  onSelect: () => void;
 }) {
   const palette = usePalette();
+  const { mark, title, meta, blocked } = option;
+
   return (
-    <HapticPressable
-      accessibilityRole="button"
-      accessibilityLabel={`${title}. ${body}`}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      feedback="selection"
-      onPress={onPress}
+    <View
       className={cn(
-        "flex-row items-center gap-4 rounded-2xl border border-foreground/10 bg-card p-4",
-        disabled && "opacity-45"
+        "rounded-2xl border-[1.5px] bg-card",
+        selected ? "border-ink" : "border-foreground/10"
       )}
     >
-      <TokenMark
-        mint={mark.mint}
-        label={mark.symbol}
-        iconUrl={mark.iconUrl}
-        size={40}
-      />
-      <View className="flex-1">
-        <Typography variant="title2" weight="600" className="text-ink">
-          {title}
-        </Typography>
-        <Typography variant="body" className="mt-0.5 text-foreground/55">
-          {body}
-        </Typography>
-      </View>
-      <Ionicons name="chevron-forward" size={18} color={palette.fg(0.35)} />
-    </HapticPressable>
+      <HapticPressable
+        accessibilityRole="radio"
+        accessibilityLabel={`${title}. ${blocked ? blocked.reason : meta}`}
+        accessibilityState={{ selected, disabled }}
+        disabled={disabled}
+        feedback="selection"
+        scaleOnPress={false}
+        onPress={onSelect}
+        className="flex-row items-center gap-3 px-4 py-3.5"
+      >
+        <View className={cn(disabled && "opacity-40")}>
+          <TokenMark
+            mint={mark.mint}
+            label={mark.symbol}
+            iconUrl={mark.iconUrl}
+            size={36}
+          />
+        </View>
+        <View className={cn("flex-1", disabled && "opacity-40")}>
+          <Typography variant="title2" weight="600" className="text-ink">
+            {title}
+          </Typography>
+          <Typography variant="body" className="mt-0.5 text-foreground/55">
+            {meta}
+          </Typography>
+        </View>
+        <Ionicons
+          name={selected ? "radio-button-on" : "radio-button-off"}
+          size={22}
+          color={selected ? palette.ink : palette.fg(disabled ? 0.12 : 0.25)}
+        />
+      </HapticPressable>
+      {blocked ? (
+        <View className="mx-3 mb-3 flex-row gap-2 rounded-xl bg-warning/15 px-3 py-2.5">
+          <Ionicons name="alert-circle" size={16} color={palette.warning} />
+          <View className="flex-1">
+            <Typography variant="body" weight="500" className="text-ink">
+              {blocked.reason}
+            </Typography>
+            {blocked.fix ? (
+              <HapticPressable
+                accessibilityRole="button"
+                feedback="selection"
+                scaleOnPress={false}
+                hitSlop={8}
+                onPress={blocked.fix.onPress}
+                className="mt-1 self-start"
+              >
+                <Typography
+                  variant="body"
+                  weight="600"
+                  className="text-ink underline"
+                >
+                  {blocked.fix.text}
+                </Typography>
+              </HapticPressable>
+            ) : null}
+          </View>
+        </View>
+      ) : null}
+    </View>
   );
 }

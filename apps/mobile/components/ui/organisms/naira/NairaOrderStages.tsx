@@ -276,7 +276,12 @@ function WatchStage({
     <FeatureScreen
       leave="close"
       onBack={onActivity}
-      footer={<PillButton title={done ? "Done" : "Close"} onPress={onClose} />}
+      footer={
+        <PillButton
+          title={done ? "Done" : "Close"}
+          onPress={done ? onActivity : onClose}
+        />
+      }
     >
       <View className="items-center pt-2">
         <Illustration name="deposit" size={150} />

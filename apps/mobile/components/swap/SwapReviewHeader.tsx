@@ -37,16 +37,16 @@ function PairMark({ token, paidIn }: { token: Mark; paidIn?: Mark }) {
   );
 }
 
-/** Three chevrons that darken toward what is received. */
+/** Three arrows that darken toward what is received. */
 function Flow() {
   const palette = usePalette();
   return (
     <View className="flex-row items-center" importantForAccessibility="no">
       {[0.2, 0.45, 1].map((opacity) => (
-        <View key={opacity} className="-mx-[3px]">
+        <View key={opacity} className="-mx-[5px]">
           <Ionicons
-            name="chevron-forward"
-            size={20}
+            name="caret-forward"
+            size={28}
             color={palette.fg(opacity)}
           />
         </View>
