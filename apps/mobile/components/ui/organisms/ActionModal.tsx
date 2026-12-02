@@ -5,7 +5,7 @@ import {
   View,
   TouchableOpacity,
   Dimensions,
-  TouchableWithoutFeedback,
+  Pressable,
 } from "react-native";
 import { Typography } from "@/components/ui/atoms/Typography";
 import { FrostBlurView } from "@/components/ui/atoms/FrostBlurView";
@@ -131,67 +131,65 @@ export function ActionModal({
       statusBarTranslucent
     >
       <GestureHandlerRootView style={{ flex: 1 }}>
-        <TouchableOpacity
-          style={{ flex: 1 }}
-          activeOpacity={1}
-          onPress={onClose}
-        >
-          <FrostBlurView style={[styles.overlay, StyleSheet.absoluteFill]}>
-            <TouchableWithoutFeedback>
-              <GestureDetector gesture={pan}>
-                {/* REANIMATED-EXCEPTION */}
-                <Animated.View
-                  style={[
-                    styles.modalContainer,
-                    {
-                      backgroundColor: useStarburstModal
-                        ? "#000"
-                        : backgroundColor,
-                    },
-                    // animatedStyle,
-                  ]}
-                >
-                  {title ? (
-                    <View style={styles.header}>
-                      <ThemedText
-                        type="subtitle"
-                        // DYNAMIC-COLOR
-                        style={{
+        <FrostBlurView style={[styles.overlay, StyleSheet.absoluteFill]}>
+          {/* A sibling behind the card, not its parent: as a parent, any tap
+              on the card that no child claimed bubbled up and closed it. */}
+          <Pressable
+            className="absolute inset-0"
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+          />
+          <GestureDetector gesture={pan}>
+            {/* REANIMATED-EXCEPTION */}
+            <Animated.View
+              style={[
+                styles.modalContainer,
+                {
+                  backgroundColor: useStarburstModal ? "#000" : backgroundColor,
+                },
+                // animatedStyle,
+              ]}
+            >
+              {title ? (
+                <View style={styles.header}>
+                  <ThemedText
+                    type="subtitle"
+                    // DYNAMIC-COLOR
+                    style={{
+                      color: useStarburstModal ? "white" : textColor,
+                    }}
+                  >
+                    {title}
+                  </ThemedText>
+                  <TouchableOpacity
+                    onPress={onClose}
+                    style={styles.closeButton}
+                  >
+                    <Typography
+                      weight="300"
+                      // DYNAMIC-COLOR
+                      style={[
+                        styles.closeText,
+                        {
                           color: useStarburstModal ? "white" : textColor,
-                        }}
-                      >
-                        {title}
-                      </ThemedText>
-                      <TouchableOpacity
-                        onPress={onClose}
-                        style={styles.closeButton}
-                      >
-                        <Typography
-                          weight="300"
-                          // DYNAMIC-COLOR
-                          style={[
-                            styles.closeText,
-                            {
-                              color: useStarburstModal ? "white" : textColor,
-                            },
-                          ]}
-                        >
-                          ×
-                        </Typography>
-                      </TouchableOpacity>
-                    </View>
-                  ) : null}
+                        },
+                      ]}
+                    >
+                      ×
+                    </Typography>
+                  </TouchableOpacity>
+                </View>
+              ) : null}
 
-                  {/* A solid card, so nothing in it is on the photo even when
+              {/* A solid card, so nothing in it is on the photo even when
                       the screen that opened it is. */}
-                  <OnPhotoProvider value={false}>
-                    <View style={styles.contentContainer}>{children}</View>
-                  </OnPhotoProvider>
-                </Animated.View>
-              </GestureDetector>
-            </TouchableWithoutFeedback>
-          </FrostBlurView>
-        </TouchableOpacity>
+              <OnPhotoProvider value={false}>
+                <View style={styles.contentContainer}>{children}</View>
+              </OnPhotoProvider>
+            </Animated.View>
+          </GestureDetector>
+        </FrostBlurView>
       </GestureHandlerRootView>
     </Modal>
   );
