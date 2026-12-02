@@ -2,6 +2,7 @@ import React, { useCallback, useMemo, useRef } from "react";
 import {
   Animated,
   Easing,
+  Platform,
   Pressable,
   PressableProps,
   StyleProp,
@@ -45,7 +46,17 @@ const PRESS_OUT_MS = 120;
 
 const PRESSED_SCALE = 0.97;
 
-export type PressFeedback = "impact" | "selection" | "none";
+export type PressFeedback = "impact" | "selection" | "key" | "none";
+
+function playKeyTap() {
+  if (Platform.OS === "android") {
+    // The tap Android's own keyboard plays, so it also follows the system's
+    // touch-feedback setting.
+    Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Keyboard_Tap);
+  } else {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  }
+}
 
 /**
  * `style` narrows Pressable's own type: the `(state) => style` form cannot be
@@ -56,7 +67,8 @@ interface HapticPressableProps extends Omit<PressableProps, "style"> {
   style?: StyleProp<ViewStyle>;
   /**
    * `impact` for committing actions, `selection` for choosing among options
-   * (range tabs, keypads), `none` where a parent already gives feedback.
+   * (range tabs), `key` for the in-app number keypads so they tap like the
+   * system keyboard, `none` where a parent already gives feedback.
    *
    * Repeating a Medium impact on every tap trains people to stop noticing it,
    * so high-frequency controls should use `selection` or opt out entirely.
@@ -107,6 +119,8 @@ const HapticPressable = ({
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
         } else if (feedback === "selection") {
           Haptics.selectionAsync();
+        } else if (feedback === "key") {
+          playKeyTap();
         }
       }
       onPressIn?.(event);
