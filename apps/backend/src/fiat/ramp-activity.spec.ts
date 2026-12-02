@@ -173,6 +173,23 @@ describe('matchRampOrders', () => {
     ).toBe(0);
   });
 
+  it('shows the naira a bank send actually paid when the partner repriced it', () => {
+    const t = transfer({
+      direction: 'SEND',
+      toAddress: 'DepositAddr1111',
+      amountRaw: '3512817',
+    });
+    const match = run(
+      [t],
+      [
+        bankSend({
+          fiatPaid: { currency: 'NGN', amountMinor: '490000', decimals: 2 },
+        }),
+      ],
+    ).get('t1');
+    expect(match?.fiatAmountMinor).toBe('490000');
+  });
+
   it('carries the bank send outcome apart from the funding leg', () => {
     const t = transfer({
       direction: 'SEND',

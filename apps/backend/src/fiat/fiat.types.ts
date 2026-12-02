@@ -1,6 +1,7 @@
 import type { LimitCheck } from './verification/limits';
 import type {
   FiatInstructions,
+  FiatMoney,
   FiatRoute,
   FiatStatus,
   ProviderFiatQuote,
@@ -25,6 +26,8 @@ export interface FiatOrder {
   settlementSignature?: string;
   /** The transfer that brought a returned send's USDC back to the Account. */
   refundSignature?: string;
+  /** What a completed bank send actually paid, when it differs from the quote. */
+  fiatPaid?: FiatMoney;
 }
 export type SimulationEvent =
   | 'payment_received'

@@ -280,13 +280,31 @@ describe('PAJ bank payouts', () => {
 
   it('refuses a deposit well above the quote, or one with nowhere to send it', async () => {
     payout({ amount: 31 });
-    await expect(order()).rejects.toEqual(
-      errorCode('PROVIDER_RESPONSE_INVALID'),
-    );
+    await expect(order()).rejects.toEqual(errorCode('PROVIDER_REFUSED'));
     payout({ address: null });
-    await expect(order()).rejects.toEqual(
-      errorCode('PROVIDER_RESPONSE_INVALID'),
-    );
+    await expect(order()).rejects.toEqual(errorCode('PROVIDER_REFUSED'));
+  });
+
+  it('reports the naira PAJ actually paid once a payout completes', async () => {
+    client.getTransaction.mockResolvedValueOnce({
+      id: 'paj-off-1',
+      status: 'PROCESSING',
+      fiatAmount: 44800,
+    });
+    await expect(provider.getOrder('paj-off-1')).resolves.toEqual({
+      reference: 'paj-off-1',
+      status: 'processing',
+    });
+    client.getTransaction.mockResolvedValueOnce({
+      id: 'paj-off-1',
+      status: 'COMPLETED',
+      fiatAmount: 44800,
+    });
+    await expect(provider.getOrder('paj-off-1')).resolves.toEqual({
+      reference: 'paj-off-1',
+      status: 'completed',
+      fiatPaid: { currency: 'NGN', amountMinor: '4480000', decimals: 2 },
+    });
   });
 
   it('checks the account fields before asking PAJ', async () => {

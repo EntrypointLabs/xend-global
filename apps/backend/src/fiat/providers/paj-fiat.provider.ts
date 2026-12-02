@@ -303,8 +303,8 @@ export class PajFiatProvider implements FiatProvider {
       placed.amount == null
         ? 0n
         : decimalToMinorFloor(numberToDecimal(placed.amount), 6);
-    // Without an address and amount to pay, nothing has moved: the order just
-    // goes unfunded at PAJ.
+    // The Consumer never sees this order's address, so it can never be
+    // funded: a refusal, not an uncertain order, and it holds no allowance.
     if (
       !SOLANA_ADDRESS.test(address) ||
       deposit <= 0n ||
@@ -312,9 +312,8 @@ export class PajFiatProvider implements FiatProvider {
     ) {
       this.logger.error(`paj.offramp unusable funding order=${placed.id}`);
       throw new FiatError(
-        'PROVIDER_RESPONSE_INVALID',
+        'PROVIDER_REFUSED',
         'The payout could not be priced. Nothing was sent.',
-        502,
       );
     }
     return {
@@ -343,10 +342,25 @@ export class PajFiatProvider implements FiatProvider {
       this.paj.getTransaction(reference),
     );
     if (!transaction) return null;
+    const status = pajStatus(transaction);
     return {
       reference,
-      status: pajStatus(transaction),
+      status,
       ...(transaction.signature ? { signature: transaction.signature } : {}),
+      // PAJ prices a payout again when the USDC lands, so the naira it paid
+      // can differ from the quote.
+      ...(status === 'completed' && transaction.fiatAmount != null
+        ? {
+            fiatPaid: {
+              currency: 'NGN' as const,
+              amountMinor: decimalToMinorFloor(
+                numberToDecimal(transaction.fiatAmount),
+                2,
+              ).toString(),
+              decimals: 2 as const,
+            },
+          }
+        : {}),
     };
   }
 

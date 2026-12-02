@@ -60,7 +60,8 @@ function fiatLeg(order: FiatOrder): FiatMoney | null {
     const naira = order.instructions.transferAmount ?? quote.debit;
     return naira.currency === 'NGN' ? naira : null;
   }
-  return quote.credit.currency === 'NGN' ? quote.credit : null;
+  const paid = order.fiatPaid ?? quote.credit;
+  return paid.currency === 'NGN' ? paid : null;
 }
 
 function usdcLeg(order: FiatOrder): FiatMoney | null {
