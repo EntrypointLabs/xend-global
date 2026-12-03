@@ -106,6 +106,8 @@ export interface ProviderFiatOrderStatus {
   signature?: string;
   /** On-chain signature of the USDC sent back, for a returned order. */
   refundSignature?: string;
+  /** The fiat actually paid out, when the provider settled at its own rate. */
+  fiatPaid?: FiatMoney;
 }
 /**
  * `debit` fixes what leaves the Consumer; `credit` fixes what the recipient

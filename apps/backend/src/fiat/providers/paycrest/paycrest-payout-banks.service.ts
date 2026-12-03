@@ -1,25 +1,23 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { FiatError } from '../../fiat.errors';
-import {
-  PaycrestClient,
-  PaycrestRequestError,
-  type PaycrestInstitution,
-} from './paycrest.client';
+import { PaycrestClient, PaycrestRequestError } from './paycrest.client';
 import { candidateBankCodes } from '../../banking/nuban';
-import { bankLogoKey, PAYCREST_BY_NUBAN_CODE } from './bank-logos';
-
-export type PayoutBank = PaycrestInstitution & { logoKey: string | null };
+import {
+  bankLogoKey,
+  PAYCREST_BY_NUBAN_CODE,
+  type PayoutBank,
+} from '../bank-logos';
 
 const LIST_TTL_MS = 10 * 60_000;
 
 /**
- * Banks a naira payout can reach, and the holder name behind an account
+ * Banks a Paycrest payout can reach, and the holder name behind an account
  * number. Codes are Paycrest's own, so the code a Consumer picks here is the
  * one the payout order carries.
  */
 @Injectable()
-export class PayoutBanksService {
-  private readonly logger = new Logger(PayoutBanksService.name);
+export class PaycrestPayoutBanksService {
+  private readonly logger = new Logger(PaycrestPayoutBanksService.name);
   private cached: { at: number; banks: PayoutBank[] } | null = null;
 
   constructor(private readonly paycrest: PaycrestClient) {}

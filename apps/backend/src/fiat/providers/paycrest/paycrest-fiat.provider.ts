@@ -17,7 +17,8 @@ import {
   usdcToFiat,
 } from '../../rate-math';
 import { PaycrestClient, PaycrestRequestError } from './paycrest.client';
-import { PayoutBanksService } from './payout-banks.service';
+import { payoutNarration } from '../payout-narration';
+import { PaycrestPayoutBanksService } from './paycrest-payout-banks.service';
 
 const ROUTE_ID = 'paycrest:usdc-ngn';
 // /rates carries no quote id or expiry, so the preview carries our own.
@@ -47,7 +48,7 @@ export class PaycrestFiatProvider implements FiatProvider {
 
   constructor(
     private readonly paycrest: PaycrestClient,
-    @Optional() private readonly banks?: PayoutBanksService,
+    @Optional() private readonly banks?: PaycrestPayoutBanksService,
   ) {}
 
   // eslint-disable-next-line @typescript-eslint/require-await
@@ -321,19 +322,3 @@ export function paycrestStatus(status: string): FiatStatus | null {
       return null;
   }
 }
-
-/**
- * The narration on the recipient's bank alert. Nigerian banks cut it short and
- * reject unusual characters, so it is kept plain and brief.
- */
-export function payoutNarration(note: string | undefined): string {
-  const plain = (note ?? '')
-    .replace(/[^A-Za-z0-9 .,'&()/-]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, NARRATION_MAX)
-    .trim();
-  return plain || 'Prydd transfer';
-}
-
-const NARRATION_MAX = 60;

@@ -331,8 +331,8 @@ export const demoFiat = {
 
   routes(): FiatRoute[] {
     const route = (direction: "receive" | "send"): FiatRoute => ({
-      id: direction === "receive" ? "paj:ngn-usdc" : "paycrest:usdc-ngn",
-      provider: direction === "receive" ? "paj" : "paycrest",
+      id: direction === "receive" ? "paj:ngn-usdc" : "paj:usdc-ngn",
+      provider: "paj",
       direction,
       environment: "production",
       sourceCurrency: direction === "receive" ? "NGN" : "USDC",
@@ -516,6 +516,11 @@ export const demoFiat = {
     } satisfies (typeof state.orders)[0];
     state.orders.unshift(order);
     return publicOrder(order);
+  },
+
+  async bankSendRoute() {
+    await latency();
+    return "paj:usdc-ngn";
   },
 
   async payoutBanks() {
@@ -744,7 +749,7 @@ export const demoRampActivity = {
     feeMinor: "23463",
     counterpartyName: "Ada Okafor",
     bankName: "Kuda Microfinance Bank",
-    bankCode: "KUDANGPC",
+    bankCode: "090267",
     logoKey: "kuda",
     accountLast4: "6789",
   },
@@ -775,7 +780,7 @@ export const demoRampActivity = {
     feeMinor: "100000",
     counterpartyName: "Tobi Adeyemi",
     bankName: "Guaranty Trust Bank",
-    bankCode: "GTBINGLA",
+    bankCode: "000013",
     logoKey: "gtbank",
     accountLast4: "5678",
   },
@@ -790,7 +795,7 @@ export const demoRampActivity = {
     feeMinor: "22768",
     counterpartyName: "Krispy Kreme Yaba",
     bankName: "Moniepoint MFB",
-    bankCode: "MONINGPC",
+    bankCode: "090405",
     logoKey: "moniepoint",
     accountLast4: "7098",
   },

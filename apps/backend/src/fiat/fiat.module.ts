@@ -39,7 +39,9 @@ import { FonbnkFiatProvider } from './providers/fonbnk-fiat.provider';
 import { PajFiatProvider } from './providers/paj-fiat.provider';
 import { PaycrestClient } from './providers/paycrest/paycrest.client';
 import { PaycrestFiatProvider } from './providers/paycrest/paycrest-fiat.provider';
-import { PayoutBanksService } from './providers/paycrest/payout-banks.service';
+import { PajPayoutBanksService } from './providers/paj-payout-banks.service';
+import { PaycrestPayoutBanksService } from './providers/paycrest/paycrest-payout-banks.service';
+import { BankSendRouting } from './bank-send-routing.service';
 import { FiatVerificationService } from './verification/verification.service';
 import { FiatWebhookController } from './fiat-webhook.controller';
 import { PajModule } from '../settlement/providers/paj/paj.module';
@@ -85,7 +87,9 @@ import { FiatReceiveTokens } from './receive-tokens';
     PajFiatProvider,
     PaycrestClient,
     PaycrestFiatProvider,
-    PayoutBanksService,
+    PajPayoutBanksService,
+    PaycrestPayoutBanksService,
+    BankSendRouting,
     FiatVerificationService,
     FiatReceiveTokens,
     // SwapModule exports neither, so naira deposits keep their own instances.

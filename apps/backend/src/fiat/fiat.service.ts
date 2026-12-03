@@ -372,6 +372,9 @@ export class FiatService {
                 ? { settlementSignature: reported.signature }
                 : {}),
               ...(refund ?? {}),
+              ...(reported.fiatPaid && order.route.direction === 'send'
+                ? { fiatPaid: reported.fiatPaid }
+                : {}),
               updatedAt: new Date().toISOString(),
             };
       },

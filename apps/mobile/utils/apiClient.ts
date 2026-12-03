@@ -1119,6 +1119,15 @@ class BackendClient {
       await this.request<unknown>("/fiat/limits", { auth: true })
     );
   }
+  /** Which route this Account's bank sends go through. */
+  async fiatBankSendRoute() {
+    if (SEED_DEMO) return demoFiat.bankSendRoute();
+    return z
+      .object({ routeId: z.string().min(1) })
+      .parse(
+        await this.request<unknown>("/fiat/bank-send-route", { auth: true })
+      ).routeId;
+  }
   async payoutBanks() {
     if (SEED_DEMO) return demoFiat.payoutBanks();
     return z

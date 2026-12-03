@@ -257,6 +257,169 @@ describe('PAJ naira deposits', () => {
   });
 });
 
+describe('PAJ bank payouts', () => {
+  const rates = {
+    onRampRate: { rate: 1600, createdAt: '2026-11-20T10:00:00Z' },
+    offRampRate: { rate: 1500, createdAt: '2026-11-20T10:00:00Z' },
+  };
+  let client: jest.Mocked<
+    Pick<PajClient, 'getRates' | 'createOfframp' | 'getTransaction'>
+  >;
+  let provider: PajFiatProvider;
+  let route: FiatRoute;
+
+  const payout = (overrides: Record<string, unknown> = {}) =>
+    client.createOfframp.mockResolvedValue({
+      id: 'paj-off-1',
+      status: 'INIT',
+      address: DEPOSIT,
+      amount: 30,
+      fiatAmount: 45000,
+      accountName: 'ADA OBI',
+      accountNumber: '0123456789',
+      bank: 'Guaranty Trust Bank',
+      ...overrides,
+    });
+
+  const order = async (fields: Record<string, string> = {}) => {
+    const quote = await provider.quote(route, '4500000', 'credit');
+    return provider.createOrder({
+      idempotencyKey: 'order-9',
+      route,
+      quote,
+      fields: {
+        bankCode: '000013',
+        accountNumber: '0123456789',
+        ...fields,
+      },
+      destinationAddress: VAULT,
+      externalUserId: 'prydd_abc',
+      webhookUrl: 'https://api.example/webhooks/fiat/paj/orders/o/t',
+    });
+  };
+
+  beforeEach(async () => {
+    client = {
+      getRates: jest.fn().mockResolvedValue(rates),
+      createOfframp: jest.fn(),
+      getTransaction: jest.fn(),
+    };
+    provider = new PajFiatProvider(
+      client as unknown as PajClient,
+      config({ PAJ_API_KEY: 'key' }),
+    );
+    route = (await provider.routes()).find((r) => r.direction === 'send')!;
+  });
+
+  it('offers a send route next to deposits', () => {
+    expect(route).toMatchObject({
+      id: 'paj:usdc-ngn',
+      provider: 'paj',
+      sourceCurrency: 'USDC',
+      destinationCurrency: 'NGN',
+      thirdPartyPayments: 'supported',
+    });
+  });
+
+  it('prices a naira payout at the off-ramp rate with the least USDC that covers it', async () => {
+    const quote = await provider.quote(route, '4500000', 'credit');
+    expect(quote.credit.amountMinor).toBe('4500000');
+    // ₦45,000 / 1500 = 30 USDC exactly
+    expect(quote.debit.amountMinor).toBe('30000000');
+    expect(quote.paymentStep).toBe('account_transfer');
+    expect(quote.fields.map((f) => f.key)).toEqual([
+      'bankCode',
+      'accountNumber',
+      'narration',
+    ]);
+  });
+
+  it('pays whole naira when the USDC side is fixed', async () => {
+    // 30.5 USDC * 1500 = ₦45,750
+    const quote = await provider.quote(route, '30500333', 'debit');
+    expect(quote.credit.amountMinor).toBe('4575000');
+  });
+
+  it('refuses payouts under ₦1,000 and part naira', async () => {
+    await expect(provider.quote(route, '99900', 'credit')).rejects.toEqual(
+      errorCode('AMOUNT_OUT_OF_RANGE'),
+    );
+    await expect(provider.quote(route, '100050', 'credit')).rejects.toEqual(
+      errorCode('INVALID_AMOUNT'),
+    );
+  });
+
+  it('opens the payout and returns the address and exact USDC to send', async () => {
+    payout({ amount: 30.000001 });
+    const before = Date.now();
+    const placed = await order({ narration: 'Rent for May 🏠' });
+    expect(client.createOfframp).toHaveBeenCalledWith({
+      fiatAmount: 45000,
+      bankCode: '000013',
+      accountNumber: '0123456789',
+      narration: 'Rent for May',
+      referenceId: 'order-9',
+      webhookURL: 'https://api.example/webhooks/fiat/paj/orders/o/t',
+      externalUserId: 'prydd_abc',
+    });
+    expect(placed.reference).toBe('paj-off-1');
+    expect(placed.instructions).toMatchObject({
+      kind: 'crypto_transfer',
+      depositAddress: DEPOSIT,
+      depositAmount: { currency: 'USDC', amountMinor: '30000001' },
+      payoutAccountName: 'ADA OBI',
+      payoutBankCode: '000013',
+      payoutBankName: 'Guaranty Trust Bank',
+      payoutAccountNumber: '0123456789',
+    });
+    const expires = Date.parse(placed.instructions.expiresAt!);
+    expect(expires - before).toBeLessThanOrEqual(20 * 60_000 + 1000);
+  });
+
+  it('refuses a deposit well above the quote, or one with nowhere to send it', async () => {
+    payout({ amount: 31 });
+    await expect(order()).rejects.toEqual(errorCode('PROVIDER_REFUSED'));
+    payout({ address: null });
+    await expect(order()).rejects.toEqual(errorCode('PROVIDER_REFUSED'));
+  });
+
+  it('reports the naira PAJ actually paid once a payout completes', async () => {
+    client.getTransaction.mockResolvedValueOnce({
+      id: 'paj-off-1',
+      status: 'PROCESSING',
+      fiatAmount: 44800,
+    });
+    await expect(provider.getOrder('paj-off-1')).resolves.toEqual({
+      reference: 'paj-off-1',
+      status: 'processing',
+    });
+    client.getTransaction.mockResolvedValueOnce({
+      id: 'paj-off-1',
+      status: 'COMPLETED',
+      fiatAmount: 44800,
+    });
+    await expect(provider.getOrder('paj-off-1')).resolves.toEqual({
+      reference: 'paj-off-1',
+      status: 'completed',
+      fiatPaid: { currency: 'NGN', amountMinor: '4480000', decimals: 2 },
+    });
+  });
+
+  it('checks the account fields before asking PAJ', async () => {
+    await expect(order({ accountNumber: '12345' })).rejects.toEqual(
+      errorCode('INVALID_FIELDS'),
+    );
+    expect(client.createOfframp).not.toHaveBeenCalled();
+  });
+
+  it('turns a PAJ refusal into a clean error', async () => {
+    client.createOfframp.mockRejectedValue(
+      new PajRequestError(400, 'account not found'),
+    );
+    await expect(order()).rejects.toEqual(errorCode('PROVIDER_REFUSED'));
+  });
+});
+
 describe('Paycrest bank payouts', () => {
   let client: jest.Mocked<
     Pick<

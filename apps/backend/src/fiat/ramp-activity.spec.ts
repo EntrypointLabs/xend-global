@@ -234,6 +234,57 @@ describe('matchRampOrders', () => {
     ).toBe(0);
   });
 
+  it('shows the naira a bank send actually paid when the partner repriced it', () => {
+    const t = transfer({
+      direction: 'SEND',
+      toAddress: 'DepositAddr1111',
+      amountRaw: '3512817',
+    });
+    const match = run(
+      [t],
+      [
+        bankSend({
+          fiatPaid: { currency: 'NGN', amountMinor: '490000', decimals: 2 },
+        }),
+      ],
+    ).get('t1');
+    expect(match?.fiatAmountMinor).toBe('490000');
+  });
+
+  it('gives a reused deposit address to the order the payment funded', () => {
+    const abandoned = bankSend({
+      id: 'old',
+      status: 'expired',
+      createdAt: '2026-11-21T18:00:00.000Z',
+      instructions: {
+        kind: 'crypto_transfer',
+        message: '',
+        depositAddress: 'DepositAddr1111',
+        depositAmount: {
+          currency: 'USDC',
+          amountMinor: '9000000',
+          decimals: 6,
+        },
+        payoutAccountName: 'Someone Else',
+      },
+    } as Partial<FiatOrder>);
+    const later = bankSend({
+      id: 'later',
+      createdAt: '2026-11-21T21:30:00.000Z',
+    });
+    const paid = transfer({
+      direction: 'SEND',
+      toAddress: 'DepositAddr1111',
+      amountRaw: '3512817',
+    });
+    expect(
+      run([paid], [later, bankSend(), abandoned]).get('t1')?.counterpartyName,
+    ).toBe('Ada Okafor');
+    expect(run([paid], [abandoned, later]).get('t1')?.counterpartyName).toBe(
+      'Someone Else',
+    );
+  });
+
   it('carries the bank send outcome apart from the funding leg', () => {
     const t = transfer({
       direction: 'SEND',

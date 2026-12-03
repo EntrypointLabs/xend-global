@@ -215,6 +215,19 @@ export function nairaLimitState(
   return amountMinor <= afterVerifying ? "verify" : "reached";
 }
 
+/**
+ * Signing and landing the transfer takes time, so a bank order this close to
+ * its deadline counts as closed: once the window passes, the partner may hand
+ * the unfunded deposit address to someone else's order.
+ */
+export const BANK_FUNDING_MARGIN_MS = 2 * 60_000;
+
+/** False when the order has no deadline, so an unknown window is never paid. */
+export function bankOrderFundable(order: FiatOrder, now = Date.now()): boolean {
+  const deadline = Date.parse(order.instructions.expiresAt ?? "");
+  return Number.isFinite(deadline) && now < deadline - BANK_FUNDING_MARGIN_MS;
+}
+
 /** Minor units as a plain decimal string, for sendCrypto and display. */
 export function minorToPlain(amountMinor: string, decimals: number): string {
   const digits = amountMinor.padStart(decimals + 1, "0");
