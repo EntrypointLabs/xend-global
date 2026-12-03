@@ -255,6 +255,39 @@ export class FiatService {
     if (!row) throw new FiatError('ORDER_NOT_FOUND', 'Order not found.', 404);
     return this.refreshStale(userId, row.order);
   }
+  /**
+   * Gives up a bank send the app opened only to learn the partner's fee and
+   * then replaced, so the unpaid order stops counting against the 24-hour
+   * limit. Only an order still waiting for its deposit can be released; if
+   * one is paid anyway, the provider's report moves it forward as usual.
+   */
+  async release(userId: string, id: string) {
+    const row = await this.store.order(userId, id);
+    if (!row) throw new FiatError('ORDER_NOT_FOUND', 'Order not found.', 404);
+    if (
+      row.order.route.direction !== 'send' ||
+      row.order.status !== 'awaiting_payment'
+    )
+      throw new FiatError(
+        'ORDER_CONFLICT',
+        'Only an unpaid bank transfer can be released.',
+        409,
+      );
+    return this.store.event(
+      userId,
+      id,
+      'system:released',
+      hash('released'),
+      (current) =>
+        current.status !== 'awaiting_payment'
+          ? current
+          : {
+              ...current,
+              status: 'expired',
+              updatedAt: new Date().toISOString(),
+            },
+    );
+  }
   private async refreshStale(userId: string, order: FiatOrder) {
     const local = await this.expireOrFlag(userId, order);
     return this.pollProvider(userId, local);

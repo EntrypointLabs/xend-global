@@ -1216,6 +1216,13 @@ class BackendClient {
       })
     );
   }
+  async fiatReleaseOrder(id: string) {
+    if (SEED_DEMO) return;
+    await this.request<unknown>(
+      `/fiat/orders/${encodeURIComponent(id)}/release`,
+      { auth: true, method: "POST" }
+    );
+  }
   async fiatSimulate(
     id: string,
     event: FiatSimulationEvent,

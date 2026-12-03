@@ -753,3 +753,108 @@ describe('FiatService buying a Swap token with naira', () => {
     );
   });
 });
+
+describe('FiatService releasing an unpaid bank send', () => {
+  const VAULT = '4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T';
+  class RampStore extends MemoryStore {
+    async vault(): Promise<string | null> {
+      return VAULT;
+    }
+  }
+  const route: FiatRoute = {
+    id: 'paycrest:usdc-ngn',
+    provider: 'paycrest',
+    direction: 'send',
+    environment: 'production',
+    sourceCurrency: 'USDC',
+    destinationCurrency: 'NGN',
+    network: 'solana',
+    quoteAvailable: true,
+    orderAvailable: true,
+    accountKinds: ['temporary'],
+    holdsFiat: false,
+    thirdPartyPayments: 'unknown',
+  };
+  const payout = {
+    name: 'paycrest',
+    routes: async () => [route],
+    quote: async (_r: unknown, amountMinor: string) => ({
+      reference: 'r',
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      debit: { currency: 'USDC' as const, amountMinor, decimals: 6 as const },
+      credit: {
+        currency: 'NGN' as const,
+        amountMinor: String((BigInt(amountMinor) * 1500n) / 10_000n),
+        decimals: 2 as const,
+      },
+      fees: [],
+      fields: [],
+      paymentStep: 'account_transfer' as const,
+    }),
+    createOrder: jest.fn(async (input: { idempotencyKey: string }) => ({
+      reference: `ref-${input.idempotencyKey}`,
+      status: 'awaiting_payment' as const,
+      instructions: {
+        kind: 'crypto_transfer' as const,
+        message: 'send',
+        depositAddress: VAULT,
+        depositAmount: {
+          currency: 'USDC' as const,
+          amountMinor: '1',
+          decimals: 6 as const,
+        },
+        expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+      },
+    })),
+    getOrder: jest.fn(async () => null),
+  };
+  let service: FiatService;
+  beforeEach(() => {
+    const settings: Record<string, string> = {
+      NODE_ENV: 'test',
+      FIAT_ENABLED_PROVIDERS: 'paycrest',
+    };
+    const config = { get: (key: string) => settings[key] } as ConfigService;
+    service = new FiatService(
+      new FiatProviderRegistry([payout], config),
+      new RampStore(),
+      {
+        verifiedExternalUserId: async () => null,
+      } as unknown as FiatVerificationService,
+      config,
+    );
+  });
+  // ₦30,000 at ₦1,500 per dollar.
+  const open = async (key: string) => {
+    const q = await service.quote('ada', {
+      routeId: route.id,
+      amountMinor: '20000000',
+    });
+    return service.create('ada', {
+      quoteId: q.id,
+      idempotencyKey: key,
+      fields: {},
+    });
+  };
+
+  it('stops a replaced order counting against the 24-hour limit', async () => {
+    const first = await open('key-100001');
+    expect((await service.limits('ada')).used.send).toBe('3000000');
+    const released = await service.release('ada', first.id);
+    expect(released.status).toBe('expired');
+    expect((await service.limits('ada')).used.send).toBe('0');
+    await open('key-100002');
+    expect((await service.limits('ada')).used.send).toBe('3000000');
+  });
+
+  it('releases only the caller’s own unpaid order', async () => {
+    const order = await open('key-100003');
+    await expect(service.release('bob', order.id)).rejects.toEqual(
+      errorCode('ORDER_NOT_FOUND'),
+    );
+    await service.release('ada', order.id);
+    await expect(service.release('ada', order.id)).rejects.toEqual(
+      errorCode('ORDER_CONFLICT'),
+    );
+  });
+});

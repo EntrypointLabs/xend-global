@@ -81,6 +81,7 @@ export function useNairaPayout() {
         let deposit = depositOf(opened.order);
         const retry = payoutRetryAmount(available, deposit);
         if (retry !== null) {
+          await releaseOrder(opened.order.id);
           opened = await openOrder(retry, recipient);
           if (opened.status !== "opened") return opened;
           deposit = depositOf(opened.order);
@@ -114,7 +115,15 @@ export function useNairaPayout() {
       // still has to cover the deposit the partner is waiting for.
       let quote = plan.quote;
       if (isSwapQuoteExpired(quote, Date.now())) {
-        const fresh = await payoutQuote(pay.mint, quote.amountInRaw);
+        let fresh: SwapQuote | null;
+        try {
+          fresh = await payoutQuote(pay.mint, quote.amountInRaw);
+        } catch (err) {
+          const reason = fiatErrorMessage(err);
+          if (!reason)
+            Sentry.captureException(err, { tags: { surface: "swap.payout" } });
+          return { status: "failed", reason: reason ?? SOMETHING_WRONG };
+        }
         if (!fresh || BigInt(fresh.minOutAmountRaw) < BigInt(plan.depositRaw))
           return { status: "failed", reason: PRICE_MOVED };
         quote = fresh;
@@ -152,6 +161,19 @@ async function payoutQuote(
     request,
     await apiClient.swapQuote({ ...request, payout: true })
   );
+}
+
+/**
+ * The order opened only to learn the fee would otherwise count against the
+ * daily limit next to its replacement. Failing to release it costs headroom,
+ * never money, so it does not stop the payout.
+ */
+async function releaseOrder(id: string): Promise<void> {
+  try {
+    await apiClient.fiatReleaseOrder(id);
+  } catch (err) {
+    Sentry.captureException(err, { tags: { surface: "swap.payout.release" } });
+  }
 }
 
 function depositOf(order: FiatOrder): bigint {
