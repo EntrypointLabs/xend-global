@@ -43,6 +43,35 @@ export function receivedLabel(order: FiatOrder): string {
 }
 
 /**
+ * Reports a deposit's outcome once, from the screen that stays mounted while
+ * it goes from paying to watching. Only an outcome seen happening here counts,
+ * so reopening a finished deposit does not report it twice.
+ */
+function useDepositOutcome(order: FiatOrder | undefined) {
+  const firstStatus = useRef<string | null>(null);
+  const reported = useRef(false);
+  const status = order?.status;
+  const provider = order?.route.provider;
+  const toToken = order?.quote.credit.currency;
+  const debitMinor = order?.quote.debit.amountMinor;
+  useEffect(() => {
+    if (!status) return;
+    if (firstStatus.current === null) firstStatus.current = status;
+    if (reported.current || DEPOSIT_ENDED.has(firstStatus.current)) return;
+    if (!DEPOSIT_ENDED.has(status)) return;
+    reported.current = true;
+    const flow = trackFlow("naira_deposit", {
+      rail: "bank",
+      provider,
+      to_token: toToken,
+      amount_bucket: bucketAmount(Number(debitMinor) / 100, "NGN"),
+    });
+    if (status === "completed") flow.succeeded();
+    else flow.failed(status);
+  }, [status, provider, toToken, debitMinor]);
+}
+
+/**
  * A naira deposit after its order exists: the account to pay while it is
  * waiting, then its progress until the asset lands.
  */
@@ -68,6 +97,7 @@ export function NairaOrderStage({
         : 4000,
   });
   const order = query.data;
+  useDepositOutcome(order);
   const close = () =>
     router.canGoBack() ? router.back() : router.replace("/(tabs)");
 
@@ -251,32 +281,6 @@ function WatchStage({
   onActivity: () => void;
   onRestart: () => void;
 }) {
-  // Only an outcome watched happen here is reported, so reopening a finished
-  // deposit does not count it twice.
-  const firstStatus = useRef(order.status);
-  const reported = useRef(false);
-  useEffect(() => {
-    if (reported.current || DEPOSIT_ENDED.has(firstStatus.current)) return;
-    if (!DEPOSIT_ENDED.has(order.status)) return;
-    reported.current = true;
-    const flow = trackFlow("naira_deposit", {
-      rail: "bank",
-      provider: order.route.provider,
-      to_token: order.quote.credit.currency,
-      amount_bucket: bucketAmount(
-        Number(order.quote.debit.amountMinor) / 100,
-        "NGN"
-      ),
-    });
-    if (order.status === "completed") flow.succeeded();
-    else flow.failed(order.status);
-  }, [
-    order.status,
-    order.route.provider,
-    order.quote.credit.currency,
-    order.quote.debit.amountMinor,
-  ]);
-
   const STEPS = useMemo(() => stepsFor(order), [order]);
   const reached = useMemo(() => {
     if (order.status === "completed") return 3;

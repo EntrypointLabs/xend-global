@@ -56,6 +56,8 @@ const EMAIL = /[^\s@"'<>]+@[^\s@"'<>]+\.[A-Za-z]{2,}/g;
 const JWT = /eyJ[\w-]+\.[\w-]+\.[\w-]+/g;
 const BEARER = /(bearer\s+)[\w.~+/=-]+/gi;
 const LONG_DIGITS = /\b\d{10,}\b/g;
+// The last segment of a PAJ order callback is the HMAC that authenticates it.
+const CALLBACK_TOKEN = /(\/webhooks\/fiat\/paj\/orders\/[^/\s?#]+\/)[^/\s?#]+/g;
 const SECRET_KV =
   /\b(token|secret|password|api[_-]?key|otp|code|bvn|nin|account_number)=([^\s&]+)/gi;
 
@@ -71,6 +73,7 @@ export function redactLogLine(line: string): string {
     .replace(JWT, '[jwt]')
     .replace(BEARER, '$1[redacted]')
     .replace(SECRET_KV, '$1=[redacted]')
+    .replace(CALLBACK_TOKEN, '$1[redacted]')
     .replace(EMAIL, '[email]')
     .replace(LONG_DIGITS, '[digits]');
 }

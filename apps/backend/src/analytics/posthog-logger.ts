@@ -83,6 +83,10 @@ export class PostHogLogger extends ConsoleLogger {
           : typeof message === 'string'
             ? message
             : JSON.stringify(message);
+      // A console-mailed email carries a live sign-in code in plain text; it
+      // stays in the local output and never leaves the machine.
+      if (context === 'ConsoleMailer' || text?.startsWith('mail.console'))
+        return;
       const [severityNumber, severityText] = SEVERITY[level];
       const attributes: Record<string, string> = {};
       if (context) attributes['log.context'] = context;

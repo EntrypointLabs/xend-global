@@ -159,6 +159,16 @@ describe('redact', () => {
     expect(line).toContain(SIGNATURE);
   });
 
+  it('masks the token on a PAJ order callback path', () => {
+    const token = 'a'.repeat(40);
+    const line = redactLogLine(
+      `POST /webhooks/fiat/paj/orders/ord_123/${token}?x=1 200`,
+    );
+    expect(line).toBe(
+      'POST /webhooks/fiat/paj/orders/ord_123/[redacted]?x=1 200',
+    );
+  });
+
   it('turns errors into short codes', () => {
     expect(reasonCode('OFFRAMP_TIMEOUT')).toBe('offramp_timeout');
     expect(reasonCode('insufficient funds for rent')).toBe('insufficient');
@@ -195,6 +205,21 @@ describe('createPostHogLogger', () => {
         attributes: { 'log.context': 'MailService' },
       }),
     );
+  });
+
+  it('keeps console-mailed sign-in codes on the machine', () => {
+    const logger = createPostHogLogger({
+      POSTHOG_KEY: 'phc_x',
+      POSTHOG_LOGS_LEVEL: 'warn',
+    });
+    const emit = jest.fn();
+    (logger as unknown as { otel: { emit: jest.Mock } }).otel = { emit };
+    logger!.setLogLevels([]);
+    logger!.warn(
+      'mail.console to=ada@example.com subject="Your PRYDD Verification code: 482913"\nCode: 482913',
+      'ConsoleMailer',
+    );
+    expect(emit).not.toHaveBeenCalled();
   });
 });
 
