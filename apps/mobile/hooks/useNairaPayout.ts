@@ -18,6 +18,8 @@ import {
 import { bindSwapQuote } from "@/utils/swapTerms";
 
 const SOMETHING_WRONG = "Something went wrong. Nothing was sent.";
+const TOO_SMALL =
+  "That's too little to cover the bank transfer fee. Try a larger amount.";
 const PRICE_MOVED =
   "The price moved. Nothing was sent. Go back to see the new amount.";
 
@@ -85,8 +87,14 @@ export function useNairaPayout() {
           opened = await openOrder(retry, recipient);
           if (opened.status !== "opened") return opened;
           deposit = depositOf(opened.order);
-          if (deposit > available)
-            return { status: "failed", reason: PRICE_MOVED };
+        }
+        // Covers a fee that eats the whole sale, where there is no retry.
+        if (deposit > available) {
+          await releaseOrder(opened.order.id);
+          return {
+            status: "failed",
+            reason: retry === null ? TOO_SMALL : PRICE_MOVED,
+          };
         }
         return {
           status: "review",
