@@ -53,6 +53,28 @@ const COPY: Record<
   },
 };
 
+const REPORTED_KEY = "prydd-shop-reported-orders";
+
+/** True the first time an order's outcome is reported in this browser. */
+function claimOutcomeReport(orderId: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(
+      localStorage.getItem(REPORTED_KEY) ?? "[]",
+    );
+    const seen = Array.isArray(parsed)
+      ? parsed.filter((id): id is string => typeof id === "string")
+      : [];
+    if (seen.includes(orderId)) return false;
+    localStorage.setItem(
+      REPORTED_KEY,
+      JSON.stringify([...seen, orderId].slice(-50)),
+    );
+    return true;
+  } catch {
+    return true;
+  }
+}
+
 export function OrderView({
   initial,
   fromCheckout,
@@ -75,6 +97,9 @@ export function OrderView({
   useEffect(() => {
     if (!watchedOutcome.current || order.status === "awaiting_payment") return;
     watchedOutcome.current = false;
+    // The confirmation URL keeps its checkout marker, so a reload would
+    // otherwise report the same order again.
+    if (!claimOutcomeReport(order.id)) return;
     if (order.status === "paid" || order.status === "needs_review") {
       analytics.track("shop_order_paid", {
         amount_bucket: bucketAmount(order.totalCents / 100, "USD"),
@@ -82,7 +107,7 @@ export function OrderView({
     } else {
       analytics.track("shop_order_failed", { reason: order.status });
     }
-  }, [order.status, order.totalCents]);
+  }, [order.id, order.status, order.totalCents]);
 
   useEffect(() => {
     if (
