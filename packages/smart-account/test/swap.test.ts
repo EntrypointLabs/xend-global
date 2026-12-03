@@ -18,10 +18,13 @@ import {
   describeTransaction,
   JUPITER_PROGRAM_ID,
   readJupiterRouteTerms,
+  swapPaymentAccount,
   SYSTEM_PROGRAM_ID,
+  TOKEN_2022_PROGRAM_ID,
   TOKEN_ACCOUNT_RENT_LAMPORTS,
   TOKEN_PROGRAM_ID,
   WRAPPED_SOL_MINT,
+  type SwapPayment,
 } from "../src/index.js";
 
 const USDC = new PublicKey("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
@@ -485,6 +488,288 @@ describe("building a swap", () => {
   });
 });
 
+describe("a swap that pays on what it receives", () => {
+  const partner = key();
+  const pay = (overrides: Partial<SwapPayment> = {}): SwapPayment => ({
+    to: partner,
+    mint: USDC,
+    tokenProgram: TOKEN_PROGRAM_ID,
+    decimals: 6,
+    amount: 68_000_000n,
+    ...overrides,
+  });
+  const solForUsdc = () =>
+    route(WRAPPED_SOL_MINT, USDC, 1_000_000_000n, 69_000_000n);
+
+  function transferChecked(
+    source: PublicKey,
+    mint: PublicKey,
+    destination: PublicKey,
+    amount: bigint,
+    authority = vault,
+  ): TransactionInstruction {
+    const data = Buffer.alloc(10);
+    data.writeUInt8(12, 0);
+    data.writeBigUInt64LE(amount, 1);
+    data.writeUInt8(6, 9);
+    return new TransactionInstruction({
+      programId: TOKEN_PROGRAM_ID,
+      keys: [
+        { pubkey: source, isSigner: false, isWritable: true },
+        { pubkey: mint, isSigner: false, isWritable: false },
+        { pubkey: destination, isSigner: false, isWritable: true },
+        { pubkey: authority, isSigner: true, isWritable: true },
+      ],
+      data,
+    });
+  }
+  const toPartner = (amount = 68_000_000n) =>
+    transferChecked(ata(USDC), USDC, ata(USDC, partner), amount);
+  const usdtToUsdc = () => signable(route(key(), USDC, 100n, 90n));
+
+  const describeForged = async (
+    inner: TransactionInstruction[],
+    opens: TransactionInstruction[] = [openAta(partner, USDC)],
+  ) => describeTransaction(compile([...opens, await forge(inner)]), context);
+  const reasonFor = async (
+    inner: TransactionInstruction[],
+    opens?: TransactionInstruction[],
+  ) => {
+    const described = await describeForged(inner, opens);
+    expect(described.kind).toBe("unknown");
+    return described.kind === "unknown" ? described.reason : "";
+  };
+
+  it("reads selling SOL with the payment to the partner", () => {
+    const described = describeTransaction(
+      compile([
+        openAta(vault, WRAPPED_SOL_MINT),
+        openAta(partner, USDC),
+        swap({
+          route: solForUsdc(),
+          wrapInput: true,
+          refundRentTo: feePayer,
+          payment: pay(),
+        }),
+      ]),
+      context,
+    );
+    expect(described).toMatchObject({
+      kind: "swap",
+      inputMint: "SOL",
+      amountIn: 1_000_000_000n,
+      refundsRent: true,
+      payment: { amount: 68_000_000n },
+    });
+    if (described.kind !== "swap") throw new Error("unreachable");
+    expect(described.payment!.to.equals(partner)).toBe(true);
+    expect(described.payment!.mint.equals(USDC)).toBe(true);
+    expect(described.payment!.tokenAccount.equals(ata(USDC, partner))).toBe(
+      true,
+    );
+  });
+
+  it("reads a token for token swap with the payment to the partner", () => {
+    const described = describeTransaction(
+      compile([
+        openAta(partner, USDC),
+        swap({ route: route(key(), USDC, 100n, 90n), payment: pay() }),
+      ]),
+      context,
+    );
+    expect(described).toMatchObject({
+      kind: "swap",
+      payment: { amount: 68_000_000n },
+    });
+  });
+
+  it("names the account the payee has to have opened", () => {
+    expect(swapPaymentAccount(pay()).equals(ata(USDC, partner))).toBe(true);
+    expect(
+      swapPaymentAccount(pay({ tokenProgram: TOKEN_2022_PROGRAM_ID })).equals(
+        associatedTokenAddress(partner, USDC, TOKEN_2022_PROGRAM_ID),
+      ),
+    ).toBe(true);
+  });
+
+  it("describes a swap with no payment as paying no one", () => {
+    const described = describeTransaction(
+      compile([swap({ route: route(key(), USDC, 100n, 90n) })]),
+      context,
+    );
+    expect(described).toMatchObject({ kind: "swap", payment: null });
+  });
+
+  it("will not pay the vault itself", () => {
+    expect(() =>
+      swap({
+        route: solForUsdc(),
+        wrapInput: true,
+        payment: pay({ to: vault }),
+      }),
+    ).toThrow(/back to the vault/);
+  });
+
+  it("will not pay in an asset the route does not pay", () => {
+    expect(() =>
+      swap({
+        route: solForUsdc(),
+        wrapInput: true,
+        payment: pay({ mint: key() }),
+      }),
+    ).toThrow(/not in the asset the route pays/);
+  });
+
+  it("will not pay on native SOL", () => {
+    expect(() =>
+      swap({
+        route: route(USDC, WRAPPED_SOL_MINT, 100n, 90n),
+        unwrapOutput: true,
+        payment: pay({ mint: WRAPPED_SOL_MINT }),
+      }),
+    ).toThrow(/native SOL/);
+  });
+
+  it("will not pay nothing", () => {
+    expect(() =>
+      swap({
+        route: solForUsdc(),
+        wrapInput: true,
+        payment: pay({ amount: 0n }),
+      }),
+    ).toThrow(/nothing/);
+  });
+
+  it("will not pay from a different token program than the route paid into", () => {
+    expect(() =>
+      swap({
+        route: solForUsdc(),
+        wrapInput: true,
+        payment: pay({ tokenProgram: TOKEN_2022_PROGRAM_ID }),
+      }),
+    ).toThrow(/does not draw on what the route pays into/);
+  });
+
+  it("accepts the forged baseline the refusals are built from", async () => {
+    expect(await describeForged([usdtToUsdc(), toPartner()])).toMatchObject({
+      kind: "swap",
+      payment: { amount: 68_000_000n },
+    });
+  });
+
+  it("refuses a payment back to the vault", async () => {
+    expect(
+      await reasonFor(
+        [usdtToUsdc(), transferChecked(ata(USDC), USDC, ata(USDC), 1n)],
+        [],
+      ),
+    ).toMatch(/pays the vault itself/);
+  });
+
+  it("refuses a payment in an asset the swap did not receive", async () => {
+    const other = key();
+    expect(
+      await reasonFor(
+        [
+          usdtToUsdc(),
+          transferChecked(ata(other), other, ata(other, partner), 1n),
+        ],
+        [openAta(partner, other)],
+      ),
+    ).toMatch(/asset other than the one it receives/);
+  });
+
+  it("refuses two payments", async () => {
+    expect(await reasonFor([usdtToUsdc(), toPartner(), toPartner()])).toMatch(
+      /other than unwrapping SOL/,
+    );
+  });
+
+  it("refuses a payment that does not come out of the vault's account", async () => {
+    expect(
+      await reasonFor([
+        usdtToUsdc(),
+        transferChecked(key(), USDC, ata(USDC, partner), 1n),
+      ]),
+    ).toMatch(/does not draw on the account the route pays into/);
+  });
+
+  it("refuses a payment made on someone else's authority", async () => {
+    expect(
+      await reasonFor([
+        usdtToUsdc(),
+        transferChecked(ata(USDC), USDC, ata(USDC, partner), 1n, primary),
+      ]),
+    ).toMatch(/someone other than the vault/);
+  });
+
+  it("refuses anything after the payment", async () => {
+    const after = SystemProgram.transfer({
+      fromPubkey: vault,
+      toPubkey: key(),
+      lamports: 1n,
+    });
+    expect(await reasonFor([usdtToUsdc(), toPartner(), after])).toMatch(
+      /other than unwrapping SOL/,
+    );
+  });
+
+  it("refuses a payment of nothing", async () => {
+    expect(await reasonFor([usdtToUsdc(), toPartner(0n)])).toMatch(/nothing/);
+  });
+
+  it("refuses a payment of native SOL", async () => {
+    const close = new TransactionInstruction({
+      programId: TOKEN_PROGRAM_ID,
+      keys: [
+        { pubkey: ata(WRAPPED_SOL_MINT), isSigner: false, isWritable: true },
+        { pubkey: vault, isSigner: false, isWritable: true },
+        { pubkey: vault, isSigner: true, isWritable: true },
+      ],
+      data: Buffer.from([9]),
+    });
+    expect(
+      await reasonFor(
+        [
+          signable(route(USDC, WRAPPED_SOL_MINT, 100n, 90n)),
+          close,
+          transferChecked(
+            ata(WRAPPED_SOL_MINT),
+            WRAPPED_SOL_MINT,
+            ata(WRAPPED_SOL_MINT, partner),
+            1n,
+          ),
+        ],
+        [openAta(partner, WRAPPED_SOL_MINT)],
+      ),
+    ).toMatch(/native SOL/);
+  });
+
+  it("refuses a payee account opened for someone else", async () => {
+    expect(
+      await reasonFor([usdtToUsdc(), toPartner()], [openAta(key(), USDC)]),
+    ).toMatch(/does not open for its owner/);
+  });
+
+  it("refuses a payment whose payee account is not opened in the message", async () => {
+    expect(await reasonFor([usdtToUsdc(), toPartner()], [])).toMatch(
+      /does not open for its owner/,
+    );
+  });
+
+  it("refuses a payee account opened at someone other than the fee payer's cost", async () => {
+    const open = openAta(partner, USDC);
+    const stranger = key();
+    const paidByStranger = new TransactionInstruction({
+      ...open,
+      keys: open.keys.map((k, i) => (i === 0 ? { ...k, pubkey: stranger } : k)),
+    });
+    expect(
+      await reasonFor([usdtToUsdc(), toPartner()], [paidByStranger]),
+    ).toMatch(/not opened as it should be/);
+  });
+});
+
 describe("reading what a route commits to", () => {
   const DISCRIMINATOR = Buffer.from("c1209b3341d69c81", "hex");
   const terms = (amountIn: bigint, quotedOut: bigint, slippageBps: number) => {
@@ -594,6 +879,32 @@ describe("reading a swap where a slice of a Buffer is a plain byte array", () =>
       outputMint: "SOL",
       amountIn: 1_000_000n,
       quotedAmountOut: 14_000_000n,
+    });
+  });
+
+  it("still reads a swap that pays on what it receives", () => {
+    const partner = key();
+    const tx = compile([
+      openAta(vault, WRAPPED_SOL_MINT),
+      openAta(partner, USDC),
+      swap({
+        route: route(WRAPPED_SOL_MINT, USDC, 1_000_000_000n, 69_000_000n),
+        wrapInput: true,
+        refundRentTo: feePayer,
+        payment: {
+          to: partner,
+          mint: USDC,
+          tokenProgram: TOKEN_PROGRAM_ID,
+          decimals: 6,
+          amount: 68_000_000n,
+        },
+      }),
+    ]);
+    asOnAPhone();
+    expect(describeTransaction(tx, context)).toMatchObject({
+      kind: "swap",
+      inputMint: "SOL",
+      payment: { amount: 68_000_000n },
     });
   });
 

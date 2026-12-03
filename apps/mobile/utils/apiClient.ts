@@ -62,6 +62,8 @@ import {
 } from "@/utils/displayRates";
 import {
   SEED_DEMO,
+  seedReceiveCredit,
+  seedSwapQuote,
   seedSwapTokens,
   seedAccount,
   seedProvisioningStep,
@@ -772,6 +774,9 @@ export const TransferRowSchema = z.object({
       fiatAmountMinor: z.string(),
       fiatDecimals: z.number().int(),
       rate: z.string().nullable(),
+      // The token bought or spent; older backends only moved USDC.
+      tokenSymbol: z.string().optional(),
+      tokenMint: z.string().nullable().optional(),
       feeMinor: z.string().nullable(),
       counterpartyName: z.string().nullable(),
       bankName: z.string().nullable(),
@@ -1076,18 +1081,35 @@ class BackendClient {
       .object({ routes: z.array(FiatRouteSchema) })
       .parse(await this.request<unknown>("/fiat/routes", { auth: true }));
   }
-  /** `credit` fixes what the recipient gets; `debit` what leaves the Account. */
+  /**
+   * `credit` fixes what the recipient gets; `debit` what leaves the Account.
+   * `receiveMint` buys that Swap token instead of USDC, on routes that allow it.
+   */
   async fiatQuote(
     routeId: string,
     amountMinor: string,
-    side: "debit" | "credit" = "debit"
+    side: "debit" | "credit" = "debit",
+    receiveMint?: string
   ) {
-    if (SEED_DEMO) return demoFiat.quote(routeId, amountMinor, side);
+    if (SEED_DEMO)
+      return demoFiat.quote(
+        routeId,
+        amountMinor,
+        side,
+        receiveMint
+          ? (usdcMinor) => seedReceiveCredit(usdcMinor, receiveMint)
+          : undefined
+      );
     return FiatQuoteSchema.parse(
       await this.request<unknown>("/fiat/quotes", {
         auth: true,
         method: "POST",
-        body: JSON.stringify({ routeId, amountMinor, side }),
+        body: JSON.stringify({
+          routeId,
+          amountMinor,
+          side,
+          ...(receiveMint ? { receiveMint } : {}),
+        }),
       })
     );
   }
@@ -1096,6 +1118,15 @@ class BackendClient {
     return FiatLimitsSchema.parse(
       await this.request<unknown>("/fiat/limits", { auth: true })
     );
+  }
+  /** Which route this Account's bank sends go through. */
+  async fiatBankSendRoute() {
+    if (SEED_DEMO) return demoFiat.bankSendRoute();
+    return z
+      .object({ routeId: z.string().min(1) })
+      .parse(
+        await this.request<unknown>("/fiat/bank-send-route", { auth: true })
+      ).routeId;
   }
   async payoutBanks() {
     if (SEED_DEMO) return demoFiat.payoutBanks();
@@ -1192,6 +1223,13 @@ class BackendClient {
       await this.request<unknown>(`/fiat/orders/${encodeURIComponent(id)}`, {
         auth: true,
       })
+    );
+  }
+  async fiatReleaseOrder(id: string) {
+    if (SEED_DEMO) return;
+    await this.request<unknown>(
+      `/fiat/orders/${encodeURIComponent(id)}/release`,
+      { auth: true, method: "POST" }
     );
   }
   async fiatSimulate(
@@ -2209,9 +2247,16 @@ class BackendClient {
    * another. Native SOL is named by its wrapped mint.
    */
   async swapQuote(
-    body: { inputMint: string; outputMint: string; amountRaw: string },
+    body: {
+      inputMint: string;
+      outputMint: string;
+      amountRaw: string;
+      /** Priced with room to pay its proceeds out in the same transaction. */
+      payout?: boolean;
+    },
     signal?: AbortSignal
   ): Promise<SwapQuoteResponse> {
+    if (SEED_DEMO) return seedSwapQuote(body);
     const raw = await this.request<unknown>("/swaps/quote", {
       method: "POST",
       body: JSON.stringify(body),
@@ -2283,10 +2328,15 @@ class BackendClient {
   }
 
   /** POST /swaps/prepare: the unsigned swap for a quote still on offer. */
-  async prepareSwap(quoteId: string): Promise<PrepareSwapResponse> {
+  async prepareSwap(
+    quoteId: string,
+    payFiatOrderId?: string
+  ): Promise<PrepareSwapResponse> {
     const raw = await this.request<unknown>("/swaps/prepare", {
       method: "POST",
-      body: JSON.stringify({ quoteId }),
+      body: JSON.stringify(
+        payFiatOrderId ? { quoteId, payFiatOrderId } : { quoteId }
+      ),
       auth: true,
     });
     return PrepareSwapResponseSchema.parse(raw);

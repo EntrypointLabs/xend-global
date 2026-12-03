@@ -37,6 +37,7 @@ import {
 } from "@/utils/swapTokens";
 import { pickSwapToken, useSwapPair, type SwapSide } from "@/utils/swapPair";
 import { localIconForMint } from "@/utils/tokens";
+import { NAIRA_TOKEN } from "@/utils/nairaSwap";
 
 interface Row {
   token: SwapToken;
@@ -125,7 +126,22 @@ export const TokenPickerSheet = forwardRef<
     const mine = held
       .filter((token) => matchesTokenSearch(token, search))
       .map(ownRow);
-    if (!receiving) return [{ title: "", data: mine }];
+    // Naira belongs to Swap only: a picker borrowed by another screen has no
+    // bank deposit or payout behind it.
+    const naira: Row[] =
+      !onPick && !category && matchesTokenSearch(NAIRA_TOKEN, search)
+        ? [{ token: NAIRA_TOKEN, usdPrice: null, trust: "verified" }]
+        : [];
+    const withNaira = (rest: { title: string; data: Row[] }[]) =>
+      naira.length > 0
+        ? [{ title: "Bank", data: naira }, ...rest].filter(
+            (section) => section.data.length > 0
+          )
+        : rest;
+    if (!receiving)
+      return withNaira([
+        { title: naira.length ? "Your tokens" : "", data: mine },
+      ]);
 
     const holdings = new Map(held.map((token) => [token.mint, token]));
     const listed: Row[] = offered.tokens.map((token) => {
@@ -139,11 +155,13 @@ export const TokenPickerSheet = forwardRef<
     if (category && !searching) return [{ title: "", data: listed }];
 
     const others = listed.filter((row) => !holdings.has(row.token.mint));
-    return [
-      { title: "Your tokens", data: mine },
-      { title: searching ? "Results" : "Popular", data: others },
-    ].filter((section) => section.data.length > 0);
-  }, [held, offered.tokens, search, searching, receiving, category]);
+    return withNaira(
+      [
+        { title: "Your tokens", data: mine },
+        { title: searching ? "Results" : "Popular", data: others },
+      ].filter((section) => section.data.length > 0)
+    );
+  }, [held, offered.tokens, search, searching, receiving, category, onPick]);
 
   const close = () => {
     if (ref && typeof ref !== "function") ref.current?.dismiss();

@@ -26,6 +26,15 @@ import { useBalances } from "@/hooks/useBalances";
 import { useSwapQuote } from "@/hooks/useSwapQuote";
 import { useExecuteSwap } from "@/hooks/useExecuteSwap";
 import { useToast } from "@/contexts/ToastContext";
+import { useDisplayRates } from "@/hooks/useDisplayRates";
+import { getUsdcMint } from "@/utils/cluster";
+import {
+  MIN_NAIRA,
+  MIN_PAYOUT_NAIRA,
+  nairaForUsdc,
+  nairaSwapMode,
+  usdcForNaira,
+} from "@/utils/nairaSwap";
 import {
   formatRawAmount,
   formatRawAmountShort,
@@ -151,14 +160,39 @@ function SwapScreen() {
     setAmount(toAmountInput(heldRaw, payToken.decimals));
   };
 
-  const { quote, isLoading, error } = useSwapQuote({
-    inputMint: payToken.mint,
-    outputMint: receiveToken.mint,
-    amountRaw,
-    // Priced whether or not it can be afforded: what a trade is worth is
-    // worth knowing before topping up to make it.
-    enabled: amountRaw !== "0",
-  });
+  // Naira on one side makes this a bank deposit or a bank payout. Its price
+  // is read through USDC, which is what the bank partners settle in.
+  const mode = nairaSwapMode({ pay: payToken, receive: receiveToken });
+  const usdcMint = getUsdcMint();
+  const { data: rates } = useDisplayRates();
+  const ngnPerUsd = rates?.perUsd.NGN ?? 0;
+  const nairaTyped = mode === "buy" ? Number(amount) || 0 : 0;
+  const buyUsdcRaw = mode === "buy" ? usdcForNaira(nairaTyped, ngnPerUsd) : "0";
+
+  const priced =
+    mode === "buy"
+      ? {
+          inputMint: usdcMint,
+          outputMint: receiveToken.mint,
+          amountRaw: buyUsdcRaw,
+          enabled: receiveToken.mint !== usdcMint && buyUsdcRaw !== "0",
+        }
+      : mode === "sell"
+        ? {
+            inputMint: payToken.mint,
+            outputMint: usdcMint,
+            amountRaw,
+            enabled: payToken.mint !== usdcMint && amountRaw !== "0",
+          }
+        : {
+            inputMint: payToken.mint,
+            outputMint: receiveToken.mint,
+            amountRaw,
+            // Priced whether or not it can be afforded: what a trade is worth
+            // is worth knowing before topping up to make it.
+            enabled: amountRaw !== "0",
+          };
+  const { quote, isLoading, error } = useSwapQuote(priced);
 
   const { execute, isExecuting } = useExecuteSwap();
 
@@ -168,6 +202,7 @@ function SwapScreen() {
     const outcome = await execute(
       quote,
       { pay: payToken, receive: receiveToken },
+      undefined,
       {
         amount_bucket:
           usdPrice == null
@@ -184,25 +219,77 @@ function SwapScreen() {
     router.replace("/(tabs)");
   };
 
-  const receiveDisplay = quote
-    ? formatRawAmount(quote.outAmountRaw, receiveToken.decimals)
-    : "0";
-  const overBalance = amountRaw !== "0" && !withinBalance;
-  const canReview = withinBalance && !!quote;
+  const sellUsdcRaw =
+    mode !== "sell"
+      ? "0"
+      : payToken.mint === usdcMint
+        ? amountRaw
+        : (quote?.outAmountRaw ?? "0");
+  const sellNaira = nairaForUsdc(sellUsdcRaw, ngnPerUsd);
+
+  let receiveDisplay = "0";
+  let estimated = false;
+  if (mode === "buy") {
+    const out =
+      receiveToken.mint === usdcMint
+        ? buyUsdcRaw
+        : (quote?.outAmountRaw ?? "0");
+    if (out !== "0") {
+      receiveDisplay = formatRawAmountShort(out, receiveToken.decimals);
+      estimated = true;
+    }
+  } else if (mode === "sell") {
+    if (sellNaira > 0) {
+      receiveDisplay = sellNaira.toLocaleString("en-NG");
+      estimated = true;
+    }
+  } else if (quote) {
+    receiveDisplay = formatRawAmount(quote.outAmountRaw, receiveToken.decimals);
+  }
+
+  const overBalance = mode !== "buy" && amountRaw !== "0" && !withinBalance;
+  const belowMinimum =
+    (mode === "buy" && nairaTyped > 0 && nairaTyped < MIN_NAIRA) ||
+    (mode === "sell" && sellNaira > 0 && sellNaira < MIN_PAYOUT_NAIRA);
+  const canReview =
+    mode === "buy"
+      ? nairaTyped >= MIN_NAIRA && receiveDisplay !== "0"
+      : mode === "sell"
+        ? withinBalance && sellNaira >= MIN_PAYOUT_NAIRA
+        : withinBalance && !!quote;
   // The button is where the eye goes to act, so it is where the reason it
   // cannot be pressed is written.
   const action = isExecuting
     ? "Confirming…"
     : overBalance
       ? `Not enough ${payToken.symbol}`
-      : "Swap";
+      : belowMinimum
+        ? `From ₦${(mode === "buy" ? MIN_NAIRA : MIN_PAYOUT_NAIRA).toLocaleString("en-NG")}`
+        : mode
+          ? "Next"
+          : "Swap";
+
+  const next = () => {
+    if (mode === "buy") {
+      router.push({
+        pathname: "/swap/fund",
+        params: { naira: String(nairaTyped) },
+      });
+    } else if (mode === "sell") {
+      router.push({
+        pathname: "/swap/bank",
+        params: { amountRaw, naira: receiveDisplay },
+      });
+    }
+  };
 
   const press = (key: string) => {
     if (key === "⌫") {
       setAmount((a) => (a.length <= 1 ? "0" : a.slice(0, -1)));
       return;
     }
-    if (key === "." && amount.includes(".")) return;
+    // Naira deposits are whole naira.
+    if (key === "." && (amount.includes(".") || mode === "buy")) return;
     setAmount((a) => (a === "0" && key !== "." ? key : a + key));
   };
 
@@ -233,7 +320,7 @@ function SwapScreen() {
           }}
         >
           <Amount
-            value={amount}
+            value={mode === "buy" ? `₦${amount}` : amount}
             dimmed={amount === "0"}
             fadeFrom={rowWidth / 2}
             typing
@@ -250,11 +337,16 @@ function SwapScreen() {
         </View>
         <HapticPressable
           accessibilityRole="button"
+          accessibilityElementsHidden={mode === "buy"}
+          disabled={mode === "buy"}
           accessibilityLabel={`Pay with all of it, ${payBalance} ${payToken.symbol}`}
           feedback="selection"
           onPress={payEverything}
           hitSlop={10}
-          className="mt-1 flex-row items-center gap-1 self-end"
+          className={cn(
+            "mt-1 flex-row items-center gap-1 self-end",
+            mode === "buy" && "opacity-0"
+          )}
         >
           <Typography variant="body" weight="600">
             MAX
@@ -294,8 +386,12 @@ function SwapScreen() {
           }}
         >
           <Amount
-            value={receiveDisplay}
-            dimmed={!quote}
+            value={
+              receiveDisplay === "0"
+                ? "0"
+                : `${estimated ? "≈ " : ""}${mode === "sell" ? "₦" : ""}${receiveDisplay}`
+            }
+            dimmed={receiveDisplay === "0"}
             fadeFrom={rowWidth / 2}
           />
           <View className="max-w-[55%]">
@@ -318,7 +414,17 @@ function SwapScreen() {
             <Typography variant="body" className="text-foreground/30">
               Finding the best price…
             </Typography>
-          ) : quote ? (
+          ) : mode === "buy" && receiveDisplay !== "0" ? (
+            <Typography variant="body" className="text-foreground/30">
+              {receiveToken.mint === usdcMint
+                ? "At today's rate"
+                : "Final amount may differ slightly"}
+            </Typography>
+          ) : mode === "sell" && receiveDisplay !== "0" ? (
+            <Typography variant="body" className="text-foreground/30">
+              Paid to a Nigerian bank account
+            </Typography>
+          ) : quote && !mode ? (
             <Typography variant="body" className="text-foreground/30">
               At least{" "}
               {formatRawAmount(quote.minOutAmountRaw, receiveToken.decimals)}{" "}
@@ -330,28 +436,32 @@ function SwapScreen() {
       </View>
 
       <View className="mt-6 flex-row flex-wrap">
-        {KEYS.map((key) => (
-          <HapticPressable
-            key={key}
-            accessibilityRole="button"
-            accessibilityLabel={key === "⌫" ? "Delete" : key}
-            onPress={() => press(key)}
-            feedback="key"
-            scaleOnPress={false}
-            className="w-1/3 items-center py-4"
-          >
-            <Typography weight="500" className="text-[26px]">
-              {key}
-            </Typography>
-          </HapticPressable>
-        ))}
+        {KEYS.map((key) =>
+          key === "." && mode === "buy" ? (
+            <View key={key} className="w-1/3" />
+          ) : (
+            <HapticPressable
+              key={key}
+              accessibilityRole="button"
+              accessibilityLabel={key === "⌫" ? "Delete" : key}
+              onPress={() => press(key)}
+              feedback="key"
+              scaleOnPress={false}
+              className="w-1/3 items-center py-4"
+            >
+              <Typography weight="500" className="text-[26px]">
+                {key}
+              </Typography>
+            </HapticPressable>
+          )
+        )}
       </View>
 
       <HapticPressable
         accessibilityRole="button"
-        accessibilityLabel="Confirm swap"
+        accessibilityLabel={mode ? "Next" : "Confirm swap"}
         disabled={!canReview || isExecuting}
-        onPress={confirm}
+        onPress={mode ? next : confirm}
         className={cn(
           "mb-2 mt-4 items-center rounded-full py-5",
           canReview && !isExecuting ? "bg-primary" : "bg-primary/40"

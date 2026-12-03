@@ -23,6 +23,9 @@ export const USDC_MINT_BY_CLUSTER = {
         FIAT_ENABLED_PROVIDERS: Joi.string().allow('').default(''),
         // Production runs only the providers named in both lists.
         FIAT_PRODUCTION_PROVIDERS: Joi.string().allow('').default(''),
+        // Consumer ids whose bank sends go through PAJ, comma separated; `*`
+        // sends everyone through PAJ. Everyone else stays on Paycrest.
+        FIAT_PAJ_PAYOUT_TESTERS: Joi.string().allow('').default(''),
         FIAT_UNVERIFIED_LIMIT_NAIRA: Joi.number().min(0).default(50000),
         // PAJ's cap after BVN verification, per order and per 24 hours.
         FIAT_VERIFIED_LIMIT_NAIRA: Joi.number().min(0).default(5000000),

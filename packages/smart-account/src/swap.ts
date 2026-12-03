@@ -166,6 +166,32 @@ export function minimumAmountOut(
   return (quotedAmountOut * BigInt(10_000 - slippageBps)) / 10_000n;
 }
 
+/**
+ * Part of what a swap receives, paid on from the vault in the same
+ * transaction, as selling a token for naira pays the payout partner.
+ */
+export interface SwapPayment {
+  /** The payee's wallet address (owner), not its token account. */
+  to: PublicKey;
+  /** Must equal the route's destination mint. Classic Token program or Token-2022, whichever owns the mint. */
+  mint: PublicKey;
+  tokenProgram: PublicKey;
+  decimals: number;
+  /** Smallest units. */
+  amount: bigint;
+}
+
+/**
+ * The token account a payment lands in. It may not exist yet, and the swap
+ * never opens it from the vault: whoever builds the transaction opens it,
+ * idempotently and at the fee payer's cost, ahead of the swap. A signer reads
+ * the payee off that instruction, so it has to be there even when the account
+ * already exists.
+ */
+export function swapPaymentAccount(payment: SwapPayment): PublicKey {
+  return associatedTokenAddress(payment.to, payment.mint, payment.tokenProgram);
+}
+
 export interface BuildSwapParams {
   addresses: AccountAddresses;
   /** The above-limit policy. A swap always takes both signatures. */
@@ -190,6 +216,8 @@ export interface BuildSwapParams {
    * the Consumer a token account's rent out of the fee payer's pocket.
    */
   refundRentTo?: PublicKey;
+  /** Paid out of what the route pays the vault, once everything else has run. */
+  payment?: SwapPayment;
   allowedPrograms?: readonly PublicKey[];
 }
 
@@ -207,6 +235,7 @@ export function buildSwap({
   wrapInput = false,
   unwrapOutput = false,
   refundRentTo,
+  payment,
   allowedPrograms = ABOVE_LIMIT_PROGRAM_ALLOWLIST,
 }: BuildSwapParams): TransactionInstruction {
   if (signers.length < 2) {
@@ -231,6 +260,7 @@ export function buildSwap({
   if (unwrapOutput && !destinationMint.equals(WRAPPED_SOL_MINT)) {
     throw new Error("unwrapping SOL from a route that does not pay it");
   }
+  const paid = payment && payOn(payment, route, addresses.vault, unwrapOutput);
 
   const inner: TransactionInstruction[] = [];
   if (wrapInput) {
@@ -256,6 +286,7 @@ export function buildSwap({
       }),
     );
   }
+  if (paid) inner.push(paid);
 
   return underPolicy(inner, { addresses, policy, signers, allowedPrograms });
 }
@@ -281,8 +312,9 @@ export interface BuildSwapOnAllowanceParams extends BuildSwapParams {
  * It needs no settings change, which is the point: adding a program to a
  * policy waits out the Settings time lock, and this does not.
  *
- * Returns the allowance, the route, and, when wrapped SOL is involved, the
- * instruction that closes the vault's wrapped SOL account afterwards.
+ * Returns the allowance, the route, and, when wrapped SOL or a payment is
+ * involved, the instruction that closes the vault's wrapped SOL account and
+ * makes the payment afterwards.
  */
 export function buildSwapOnAllowance({
   addresses,
@@ -293,6 +325,7 @@ export function buildSwapOnAllowance({
   wrapInput = false,
   unwrapOutput = false,
   refundRentTo,
+  payment,
   allowedPrograms = ABOVE_LIMIT_PROGRAM_ALLOWLIST,
 }: BuildSwapOnAllowanceParams): TransactionInstruction[] {
   if (signers.length < 2) {
@@ -321,6 +354,7 @@ export function buildSwapOnAllowance({
   if (unwrapOutput && !destinationMint.equals(WRAPPED_SOL_MINT)) {
     throw new Error("unwrapping SOL from a route that does not pay it");
   }
+  const paid = payment && payOn(payment, route, addresses.vault, unwrapOutput);
   const tokenProgram = [TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID].find(
     (program) =>
       source.equals(
@@ -359,6 +393,7 @@ export function buildSwapOnAllowance({
       }),
     );
   }
+  if (paid) after.push(paid);
 
   const under = { addresses, policy, signers, allowedPrograms };
   return [
@@ -484,8 +519,71 @@ function asVaultSigned(
   });
 }
 
+/**
+ * The vault paying on what the route pays it. Refused for anything a signer
+ * would refuse to read back: a payment in another asset than the route pays,
+ * in native SOL, of nothing, or to the vault itself.
+ */
+function payOn(
+  payment: SwapPayment,
+  route: TransactionInstruction,
+  vault: PublicKey,
+  unwrapOutput: boolean,
+): TransactionInstruction {
+  const destinationMint =
+    route.keys[JUPITER_ROUTE_ACCOUNTS.destinationMint]!.pubkey;
+  if (!payment.mint.equals(destinationMint)) {
+    throw new Error("the payment is not in the asset the route pays");
+  }
+  if (unwrapOutput || destinationMint.equals(WRAPPED_SOL_MINT)) {
+    throw new Error("a swap does not pay on native SOL");
+  }
+  if (payment.amount <= 0n) {
+    throw new Error("a payment of nothing");
+  }
+  if (payment.to.equals(vault)) {
+    throw new Error("the payment goes back to the vault");
+  }
+  if (
+    !payment.tokenProgram.equals(TOKEN_PROGRAM_ID) &&
+    !payment.tokenProgram.equals(TOKEN_2022_PROGRAM_ID)
+  ) {
+    throw new Error("the payment is not made through a Token program");
+  }
+  const source = associatedTokenAddress(
+    vault,
+    payment.mint,
+    payment.tokenProgram,
+  );
+  if (!route.keys[JUPITER_ROUTE_ACCOUNTS.destination]!.pubkey.equals(source)) {
+    throw new Error("the payment does not draw on what the route pays into");
+  }
+
+  const data = Buffer.alloc(10);
+  data.writeUInt8(TOKEN_TRANSFER_CHECKED, 0);
+  data.writeBigUInt64LE(payment.amount, 1);
+  data.writeUInt8(payment.decimals, 9);
+  return new TransactionInstruction({
+    programId: payment.tokenProgram,
+    keys: [
+      { pubkey: source, isSigner: false, isWritable: true },
+      { pubkey: payment.mint, isSigner: false, isWritable: false },
+      {
+        pubkey: swapPaymentAccount(payment),
+        isSigner: false,
+        isWritable: true,
+      },
+      // Writable for the reason `asVaultSigned` gives: on an allowance the
+      // payment can be the only instruction in its payload.
+      { pubkey: vault, isSigner: true, isWritable: true },
+    ],
+    data,
+  });
+}
+
 const TOKEN_APPROVE = 4;
 const TOKEN_CLOSE_ACCOUNT = 9;
+const TOKEN_TRANSFER_CHECKED = 12;
 const TOKEN_SYNC_NATIVE = 17;
 
 /** The route as Jupiter built it, with `authority` moving the tokens. */

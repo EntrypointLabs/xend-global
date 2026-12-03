@@ -20,8 +20,10 @@ import {
   ROUTE_TERMS_UNREADABLE,
   TOKEN_PROGRAM_ID,
   VENUE_TAKES_VAULT_SIGNATURE,
+  swapPaymentAccount,
   WRAPPED_SOL_MINT,
   type AccountAddresses,
+  type SwapPayment,
 } from '@prydd/smart-account';
 
 import { AccountCreationError } from '../account/account.errors';
@@ -51,9 +53,11 @@ import {
   NoSwapRouteError,
   SwapMismatchError,
   SwapPriceMovedError,
+  SwapPayoutUnavailableError,
   SwapQuoteExpiredError,
   SwapUnavailableError,
 } from './swap.errors';
+import { SWAP_PAYEES, type SwapPayees } from './swap-payees';
 import { SWAP_CHAIN, SWAP_PROVIDER, SWAP_RECORDS } from './swap.interface';
 import type {
   CompiledSwap,
@@ -110,6 +114,8 @@ interface StoredQuote {
   price: SwapPrice;
   route: StoredRoute;
   expiresAt: number;
+  /** Priced with room for paying out its proceeds in the same transaction. */
+  payout?: boolean;
 }
 
 /**
@@ -149,6 +155,7 @@ export class SwapService {
     private readonly authority: SettlementAuthoritySigner,
     @Inject(PREPARED_TX_STORE) private readonly prepared: PreparedTxStore,
     @Inject(SWAP_RECORDS) private readonly records: SwapRecords,
+    @Inject(SWAP_PAYEES) private readonly payees: SwapPayees,
     @Optional() private readonly analytics?: ServerAnalytics,
   ) {}
 
@@ -170,6 +177,12 @@ export class SwapService {
     this.assertAvailable();
     if (request.inputMint === request.outputMint) {
       throw new NoSwapRouteError('Choose two different assets');
+    }
+    if (
+      request.payout &&
+      new PublicKey(request.outputMint).equals(WRAPPED_SOL_MINT)
+    ) {
+      throw new NoSwapRouteError('A payout is made in a token, not SOL');
     }
     const account = await this.accountOf(userId);
     const shape = await this.shapeFor(account);
@@ -201,7 +214,13 @@ export class SwapService {
       try {
         route = await this.provider.route(price, account.addresses.vault);
         refusal =
-          (await this.unsendable(account, price, route, shape)) ??
+          (await this.unsendable(
+            account,
+            price,
+            route,
+            shape,
+            request.payout ? await this.draftPayment(price) : undefined,
+          )) ??
           (await this.alreadyGone(account, price, route, shape)) ??
           '';
       } catch (err) {
@@ -227,7 +246,13 @@ export class SwapService {
       const expiresAt = Math.floor(Date.now() / 1000) + QUOTE_LIFETIME_SECONDS;
       await this.prepared.set<StoredQuote>(
         quoteKey(quoteId),
-        { userId, price, route: store(route), expiresAt },
+        {
+          userId,
+          price,
+          route: store(route),
+          expiresAt,
+          ...(request.payout ? { payout: true } : {}),
+        },
         QUOTE_RETENTION_SECONDS,
       );
       return {
@@ -249,7 +274,11 @@ export class SwapService {
     throw new NoSwapRouteError(refusal);
   }
 
-  async prepare(userId: string, quoteId: string): Promise<SwapPrepareResponse> {
+  async prepare(
+    userId: string,
+    quoteId: string,
+    payFiatOrderId?: string,
+  ): Promise<SwapPrepareResponse> {
     this.assertAvailable();
     const stored = await this.prepared.get<StoredQuote>(quoteKey(quoteId));
     if (
@@ -264,8 +293,11 @@ export class SwapService {
     const account = await this.accountOf(userId);
 
     const shape = await this.shapeFor(account);
+    const payment = payFiatOrderId
+      ? await this.paymentFor(userId, payFiatOrderId, price, stored)
+      : undefined;
 
-    const compiled = await this.compile(account, price, route, shape);
+    const compiled = await this.compile(account, price, route, shape, payment);
     const [inputDecimals, outputDecimals] = await Promise.all([
       this.chain.decimalsFor(new PublicKey(price.inputMint)),
       this.chain.decimalsFor(new PublicKey(price.outputMint)),
@@ -288,7 +320,8 @@ export class SwapService {
     this.logger.log(
       `swap.prepared userId=${userId} provider=${this.provider.name}` +
         ` venue=${price.venue ?? 'unknown'} in=${price.inputMint}` +
-        ` out=${price.outputMint} onAllowance=${shape.onAllowance}`,
+        ` out=${price.outputMint} onAllowance=${shape.onAllowance}` +
+        (payFiatOrderId ? ` payout=${payFiatOrderId}` : ''),
     );
 
     return {
@@ -306,6 +339,7 @@ export class SwapService {
     price: SwapPrice,
     route: SwapRoute,
     shape: SwapShape,
+    payment?: SwapPayment,
   ): Promise<CompiledSwap> {
     const pair = await this.pairOf(account, price);
     const [inputExists, outputExists] = await this.chain.exists([
@@ -317,9 +351,66 @@ export class SwapService {
         inputExists,
         outputExists,
         ...shape,
+        payment,
       }),
       lookupTables: await this.chain.lookupTables(route.lookupTables),
     });
+  }
+
+  /**
+   * The payout a prepared swap ends with. The deposit address and amount are
+   * the partner's, read from the Consumer's own order, so the request only
+   * names which order.
+   */
+  private async paymentFor(
+    userId: string,
+    orderId: string,
+    price: SwapPrice,
+    stored: StoredQuote,
+  ): Promise<SwapPayment> {
+    if (!stored.payout) {
+      throw new SwapPayoutUnavailableError(
+        'This price was not made for a payout; ask for a new one',
+      );
+    }
+    const payee = await this.payees.forOrder(userId, orderId);
+    if (!payee) {
+      throw new SwapPayoutUnavailableError(
+        'This payout is no longer waiting to be paid',
+      );
+    }
+    if (payee.mint !== price.outputMint) {
+      throw new SwapPayoutUnavailableError(
+        'The payout is in a different currency from the swap',
+      );
+    }
+    const mint = new PublicKey(payee.mint);
+    return {
+      to: new PublicKey(payee.to),
+      mint,
+      tokenProgram: await this.chain.tokenProgramFor(mint),
+      decimals: payee.decimals,
+      amount: BigInt(payee.amountRaw),
+    };
+  }
+
+  /**
+   * A stand-in payout for sizing a route, paid to the fee payer for the
+   * least the swap can settle at. Only its size matters.
+   */
+  private async draftPayment(price: SwapPrice): Promise<SwapPayment> {
+    const mint = new PublicKey(price.outputMint);
+    const [tokenProgram, decimals] = await Promise.all([
+      this.chain.tokenProgramFor(mint),
+      this.chain.decimalsFor(mint),
+    ]);
+    return {
+      to: new PublicKey(this.chain.feePayer),
+      mint,
+      tokenProgram,
+      decimals,
+      amount: minimumAmountOut(BigInt(price.amountOutRaw), price.slippageBps),
+    };
   }
 
   /**
@@ -358,6 +449,7 @@ export class SwapService {
     price: SwapPrice,
     route: SwapRoute,
     shape: SwapShape,
+    payment?: SwapPayment,
   ): Promise<string | null> {
     const pair = await this.pairOf(account, price);
     const lookupTables = await this.chain.lookupTables(route.lookupTables);
@@ -374,6 +466,7 @@ export class SwapService {
           allowed: shape.onAllowance
             ? shape.allowed
             : ABOVE_LIMIT_PROGRAM_ALLOWLIST,
+          payment,
         }),
         lookupTables,
       });
@@ -393,7 +486,11 @@ export class SwapService {
     account: SwapAccount,
     pair: SwapPair,
     route: SwapRoute,
-    state: SwapShape & { inputExists: boolean; outputExists: boolean },
+    state: SwapShape & {
+      inputExists: boolean;
+      outputExists: boolean;
+      payment?: SwapPayment;
+    },
   ): TransactionInstruction[] {
     const feePayer = new PublicKey(this.chain.feePayer);
     const open = (
@@ -418,6 +515,19 @@ export class SwapService {
     if (!state.outputExists) {
       opens.push(open(pair.outputMint, pair.outputAccount, pair.outputProgram));
     }
+    // Always opened, idempotently: the signing device reads the payee's
+    // wallet off this instruction, not just its token account.
+    if (state.payment) {
+      opens.push(
+        createAssociatedTokenAccountIdempotentInstruction(
+          feePayer,
+          swapPaymentAccount(state.payment),
+          state.payment.to,
+          state.payment.mint,
+          state.payment.tokenProgram,
+        ),
+      );
+    }
 
     // The wrapped SOL account is closed into the vault when the swap ends.
     // Where the fee payer opened it, that hands the vault rent the fee payer
@@ -435,6 +545,7 @@ export class SwapService {
       unwrapOutput: pair.unwrapOutput,
       refundRentTo: frontedWrappedSolRent ? feePayer : undefined,
       allowedPrograms: state.allowed,
+      payment: state.payment,
     };
     return [
       ...opens,

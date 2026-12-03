@@ -23,10 +23,12 @@ import {
   AccountNeedsUpdateError,
   NoSwapRouteError,
   SwapMismatchError,
+  SwapPayoutUnavailableError,
   SwapPriceMovedError,
   SwapQuoteExpiredError,
   SwapUnavailableError,
 } from './swap.errors';
+import type { SwapPayee } from './swap-payees';
 import type {
   SwapChain,
   SwapPrice,
@@ -100,6 +102,7 @@ function setUp({
   existing = [] as PublicKey[],
   unsignable = 'none' as 'none' | 'multi-hop' | 'every' | 'whirlpool',
   runs = [] as ('price-moved' | 'fails')[],
+  payee = null as SwapPayee | null,
 }: {
   env?: Record<string, unknown>;
   allowed?: PublicKey[];
@@ -108,6 +111,8 @@ function setUp({
   unsignable?: 'none' | 'multi-hop' | 'every' | 'whirlpool';
   /** How each run of a swap against the chain ends, in order; then they pass. */
   runs?: ('price-moved' | 'fails')[];
+  /** The payout order `payout-order` resolves to, for the Consumer only. */
+  payee?: SwapPayee | null;
 } = {}) {
   const values: Record<string, unknown> = {
     SOLANA_CLUSTER: 'mainnet',
@@ -244,6 +249,12 @@ function setUp({
           return Promise.resolve();
         },
       },
+      {
+        forOrder: (userId, orderId) =>
+          Promise.resolve(
+            userId === 'consumer' && orderId === 'payout-order' ? payee : null,
+          ),
+      },
     ),
     kept,
     sent,
@@ -265,7 +276,96 @@ function sign(unsignedTxBase64: string, signers: Keypair[]): string {
   return Buffer.from(tx.serialize()).toString('base64');
 }
 
+const solToUsdc = {
+  inputMint: WRAPPED_SOL_MINT.toBase58(),
+  outputMint: USDC.toBase58(),
+  amountRaw: '1000000000',
+};
+
 describe('SwapService', () => {
+  describe('a swap that pays out its proceeds', () => {
+    const partner = Keypair.generate().publicKey;
+    const payee: SwapPayee = {
+      to: partner.toBase58(),
+      mint: USDC.toBase58(),
+      decimals: 6,
+      amountRaw: '1400000000',
+    };
+
+    it('pays the partner the deposit its order is waiting for', async () => {
+      const { service } = setUp({ payee });
+      const quote = await service.quote('consumer', {
+        ...solToUsdc,
+        payout: true,
+      });
+      const prepared = await service.prepare(
+        'consumer',
+        quote.quoteId,
+        'payout-order',
+      );
+      const described = describeTransaction(prepared.unsignedTxBase64, {
+        addresses,
+      });
+      if (described.kind !== 'swap') throw new Error(JSON.stringify(described));
+      expect(described.payment?.to.toBase58()).toBe(partner.toBase58());
+      expect(described.payment?.amount).toBe(1_400_000_000n);
+      expect(described.payment?.mint.toBase58()).toBe(USDC.toBase58());
+    });
+
+    it('makes no payment unless an order is named', async () => {
+      const { service } = setUp({ payee });
+      const quote = await service.quote('consumer', {
+        ...solToUsdc,
+        payout: true,
+      });
+      const prepared = await service.prepare('consumer', quote.quoteId);
+      const described = describeTransaction(prepared.unsignedTxBase64, {
+        addresses,
+      });
+      if (described.kind !== 'swap') throw new Error('not a swap');
+      expect(described.payment).toBeNull();
+    });
+
+    it('will not pay out from a price that was not made for it', async () => {
+      const { service } = setUp({ payee });
+      const quote = await service.quote('consumer', solToUsdc);
+      await expect(
+        service.prepare('consumer', quote.quoteId, 'payout-order'),
+      ).rejects.toBeInstanceOf(SwapPayoutUnavailableError);
+    });
+
+    it('will not pay an order that is not waiting for this Consumer', async () => {
+      const { service } = setUp({ payee: null });
+      const quote = await service.quote('consumer', {
+        ...solToUsdc,
+        payout: true,
+      });
+      await expect(
+        service.prepare('consumer', quote.quoteId, 'payout-order'),
+      ).rejects.toBeInstanceOf(SwapPayoutUnavailableError);
+    });
+
+    it('will not pay out in a currency the swap does not buy', async () => {
+      const { service } = setUp({
+        payee: { ...payee, mint: Keypair.generate().publicKey.toBase58() },
+      });
+      const quote = await service.quote('consumer', {
+        ...solToUsdc,
+        payout: true,
+      });
+      await expect(
+        service.prepare('consumer', quote.quoteId, 'payout-order'),
+      ).rejects.toBeInstanceOf(SwapPayoutUnavailableError);
+    });
+
+    it('will not price a payout in native SOL', async () => {
+      const { service } = setUp();
+      await expect(
+        service.quote('consumer', { ...usdcToSol, payout: true }),
+      ).rejects.toBeInstanceOf(NoSwapRouteError);
+    });
+  });
+
   it('quotes the least a swap can settle at, not only the price', async () => {
     const { service } = setUp();
     const quote = await service.quote('consumer', usdcToSol);

@@ -28,4 +28,29 @@ describe("fiat contract boundaries", () => {
       ]).success
     ).toBe(false);
   });
+  it("reads a token credit as an estimate and keeps a USDC credit as money", () => {
+    const credit = FiatQuoteSchema.shape.credit;
+    const usdt = credit.parse({
+      currency: "USDT",
+      amountMinor: "31240000",
+      decimals: 6,
+      mint: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+      estimated: true,
+    });
+    expect(usdt).toMatchObject({ mint: expect.any(String), estimated: true });
+    const usdc = credit.parse({
+      currency: "USDC",
+      amountMinor: "31250000",
+      decimals: 6,
+    });
+    expect(usdc).toEqual({
+      currency: "USDC",
+      amountMinor: "31250000",
+      decimals: 6,
+    });
+    expect(
+      credit.safeParse({ currency: "USDT", amountMinor: "1", decimals: 6 })
+        .success
+    ).toBe(false);
+  });
 });

@@ -5,6 +5,11 @@ export const FiatQuoteRequest = z
     amountMinor: z.string().regex(/^[1-9]\d{0,14}$/),
     /** credit: amountMinor is what the recipient gets, not what is sent. */
     side: z.enum(['debit', 'credit']).optional(),
+    /** A Swap token to receive instead of USDC. Omitted means USDC. */
+    receiveMint: z
+      .string()
+      .regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/)
+      .optional(),
   })
   .strict();
 export const FiatOrderRequest = z

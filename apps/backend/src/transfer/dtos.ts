@@ -187,6 +187,8 @@ export const TransferRowSchema = z.object({
       fiatAmountMinor: z.string(),
       fiatDecimals: z.number().int(),
       rate: z.string().nullable(),
+      tokenSymbol: z.string(),
+      tokenMint: z.string().nullable(),
       feeMinor: z.string().nullable(),
       counterpartyName: z.string().nullable(),
       bankName: z.string().nullable(),

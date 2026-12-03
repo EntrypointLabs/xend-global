@@ -36,6 +36,17 @@ import { trackFlow } from "@/utils/analytics";
 import type { FlowProps } from "@prydd/analytics";
 import { checkSwap, MISMATCH_MESSAGE } from "@/utils/verifyTransaction";
 
+/**
+ * A payout the swap makes from its own proceeds, in the same transaction: the
+ * partner's deposit for a bank payout order.
+ */
+export interface SwapPayout {
+  orderId: string;
+  to: string;
+  mint: string;
+  amountRaw: string;
+}
+
 export type SwapOutcome =
   | { status: "submitted"; signature: string }
   | { status: "canceled" }
@@ -54,6 +65,8 @@ const PREPARE_ERRORS: Record<string, string> = {
   PRICE_MOVED: PRICE_MOVED_MESSAGE,
   SWAP_UNAVAILABLE: "Swap is unavailable right now",
   ACCOUNT_NEEDS_UPDATE: "Swap is not available on this Account yet",
+  PAYOUT_UNAVAILABLE:
+    "This bank payout has expired. Nothing was sent. Start again for fresh details.",
 };
 
 /**
@@ -78,6 +91,7 @@ export function useExecuteSwap() {
     async (
       quote: SwapQuote,
       pair: SwapPair,
+      payout?: SwapPayout,
       track?: FlowProps
     ): Promise<SwapOutcome> => {
       const flow = trackFlow("swap", {
@@ -102,7 +116,10 @@ export function useExecuteSwap() {
       try {
         let prepared;
         try {
-          prepared = await apiClient.prepareSwap(quote.quoteId);
+          prepared = await apiClient.prepareSwap(
+            quote.quoteId,
+            payout?.orderId
+          );
         } catch (error) {
           const code = (error as { data?: { code?: string } })?.data?.code;
           const message = code && PREPARE_ERRORS[code];
@@ -134,6 +151,15 @@ export function useExecuteSwap() {
             quotedAmountOutRaw: quote.outAmountRaw,
             slippageBps: quote.slippageBps,
             wrappedSolAccountExists,
+            ...(payout
+              ? {
+                  payment: {
+                    to: payout.to,
+                    mint: payout.mint,
+                    amountRaw: payout.amountRaw,
+                  },
+                }
+              : {}),
           },
           lookupTables
         );

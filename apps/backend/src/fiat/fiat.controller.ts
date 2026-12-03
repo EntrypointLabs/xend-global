@@ -12,7 +12,7 @@ import { ConsumerAuthGuard } from '../auth/consumer-auth.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { FiatService } from './fiat.service';
 import { FiatVerificationService } from './verification/verification.service';
-import { PayoutBanksService } from './providers/paycrest/payout-banks.service';
+import { BankSendRouting } from './bank-send-routing.service';
 import {
   AccountNumberParam,
   BankAccountLookupRequest,
@@ -39,25 +39,32 @@ export class FiatController {
     private readonly fiat: FiatService,
     private readonly banking: BankingRegistry,
     private readonly verification: FiatVerificationService,
-    private readonly payoutBanks: PayoutBanksService,
+    private readonly bankSends: BankSendRouting,
   ) {}
   @Get('limits') limits(@Req() req: ConsumerRequest) {
     return this.fiat.limits(req.user.userId);
   }
-  @Get('payout-banks') payoutBankList() {
-    return this.payoutBanks.list();
+  @Get('bank-send-route') bankSendRoute(@Req() req: ConsumerRequest) {
+    return this.bankSends.route(req.user.userId);
+  }
+  @Get('payout-banks') payoutBankList(@Req() req: ConsumerRequest) {
+    return this.bankSends.banks(req.user.userId).list();
   }
   @Get('payout-banks/candidates/:accountNumber') payoutBankCandidates(
+    @Req() req: ConsumerRequest,
     @Param('accountNumber', new ZodValidationPipe(AccountNumberParam))
     accountNumber: string,
   ) {
-    return this.payoutBanks.candidates(accountNumber);
+    return this.bankSends.banks(req.user.userId).candidates(accountNumber);
   }
   @Post('payout-banks/lookup') lookupPayoutAccount(
+    @Req() req: ConsumerRequest,
     @Body(new ZodValidationPipe(BankAccountLookupRequest))
     input: BankAccountLookupBody,
   ) {
-    return this.payoutBanks.lookup(input.bankCode, input.accountNumber);
+    return this.bankSends
+      .banks(req.user.userId)
+      .lookup(input.bankCode, input.accountNumber);
   }
   @Get('verification') verificationStatus(@Req() req: ConsumerRequest) {
     return this.verification.view(req.user.userId);
@@ -98,6 +105,7 @@ export class FiatController {
     @Req() req: ConsumerRequest,
     @Body(new ZodValidationPipe(FiatQuoteRequest)) input: FiatQuoteRequestBody,
   ) {
+    this.bankSends.assertRouteOpen(req.user.userId, input.routeId);
     return this.fiat.quote(req.user.userId, input);
   }
   @Get('orders') orders(@Req() req: ConsumerRequest) {
@@ -114,6 +122,12 @@ export class FiatController {
     @Body(new ZodValidationPipe(FiatOrderRequest)) input: FiatOrderRequestBody,
   ) {
     return this.fiat.create(req.user.userId, input);
+  }
+  @Post('orders/:id/release') release(
+    @Req() req: ConsumerRequest,
+    @Param('id') id: string,
+  ) {
+    return this.fiat.release(req.user.userId, id);
   }
   @Post('orders/:id/simulate') simulate(
     @Req() req: ConsumerRequest,

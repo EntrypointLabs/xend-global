@@ -121,6 +121,67 @@ describe('matchRampOrders', () => {
     expect(match?.counterpartyName).toBeNull();
   });
 
+  describe('a deposit that bought another token', () => {
+    const USDT = 'UsdtMint1111';
+    const usdtDeposit = (overrides: Partial<FiatOrder> = {}) =>
+      deposit({
+        quote: {
+          debit: { currency: 'NGN', amountMinor: '1000000', decimals: 2 },
+          credit: {
+            currency: 'USDT',
+            amountMinor: '6900000',
+            decimals: 6,
+            mint: USDT,
+            estimated: true,
+          },
+          usdcEquivalent: {
+            currency: 'USDC',
+            amountMinor: '6904024',
+            decimals: 6,
+          },
+          fees: [],
+        } as unknown as FiatOrder['quote'],
+        ...overrides,
+      });
+
+    it('names the token, with the naira rate from the USDC it was priced at', () => {
+      const match = run(
+        [transfer({ mint: USDT, signature: 'pajSig', amountRaw: '6880000' })],
+        [usdtDeposit({ settlementSignature: 'pajSig' })],
+      ).get('t1');
+      expect(match).toMatchObject({
+        tokenSymbol: 'USDT',
+        tokenMint: USDT,
+        fiatAmountMinor: '1000000',
+        rate: '1448.43',
+      });
+    });
+
+    it('takes an arrival short of the estimate by the token account rent', () => {
+      const match = run(
+        [transfer({ mint: USDT, signature: 'unseen', amountRaw: '6500000' })],
+        [usdtDeposit({ status: 'processing' })],
+      );
+      expect(match.get('t1')?.tokenSymbol).toBe('USDT');
+    });
+
+    it('never takes a USDC arrival for it', () => {
+      const match = run(
+        [transfer({ signature: 'pajSig' }), transfer({ id: 't2' })],
+        [usdtDeposit({ settlementSignature: 'pajSig', status: 'processing' })],
+      );
+      expect(match.size).toBe(0);
+    });
+
+    it('still names a USDC deposit as USDC', () => {
+      const match = run(
+        [transfer({ signature: 'pajSig' })],
+        [deposit({ settlementSignature: 'pajSig' })],
+      ).get('t1');
+      expect(match).toMatchObject({ tokenSymbol: 'USDC', tokenMint: null });
+    });
+  });
+
   it('names a deposit that arrives before its signature is reported', () => {
     const match = run(
       [transfer({ signature: 'unseen' })],
@@ -171,6 +232,57 @@ describe('matchRampOrders', () => {
         [deposit({ status: 'processing' })],
       ).size,
     ).toBe(0);
+  });
+
+  it('shows the naira a bank send actually paid when the partner repriced it', () => {
+    const t = transfer({
+      direction: 'SEND',
+      toAddress: 'DepositAddr1111',
+      amountRaw: '3512817',
+    });
+    const match = run(
+      [t],
+      [
+        bankSend({
+          fiatPaid: { currency: 'NGN', amountMinor: '490000', decimals: 2 },
+        }),
+      ],
+    ).get('t1');
+    expect(match?.fiatAmountMinor).toBe('490000');
+  });
+
+  it('gives a reused deposit address to the order the payment funded', () => {
+    const abandoned = bankSend({
+      id: 'old',
+      status: 'expired',
+      createdAt: '2026-11-21T18:00:00.000Z',
+      instructions: {
+        kind: 'crypto_transfer',
+        message: '',
+        depositAddress: 'DepositAddr1111',
+        depositAmount: {
+          currency: 'USDC',
+          amountMinor: '9000000',
+          decimals: 6,
+        },
+        payoutAccountName: 'Someone Else',
+      },
+    } as Partial<FiatOrder>);
+    const later = bankSend({
+      id: 'later',
+      createdAt: '2026-11-21T21:30:00.000Z',
+    });
+    const paid = transfer({
+      direction: 'SEND',
+      toAddress: 'DepositAddr1111',
+      amountRaw: '3512817',
+    });
+    expect(
+      run([paid], [later, bankSend(), abandoned]).get('t1')?.counterpartyName,
+    ).toBe('Ada Okafor');
+    expect(run([paid], [abandoned, later]).get('t1')?.counterpartyName).toBe(
+      'Someone Else',
+    );
   });
 
   it('carries the bank send outcome apart from the funding leg', () => {

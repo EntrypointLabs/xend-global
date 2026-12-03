@@ -118,6 +118,20 @@ export interface SwapDescription {
    * anyone but the fee payer.
    */
   refundsRent: boolean;
+  /**
+   * Part of what the swap receives, paid on from the vault once it lands.
+   * `to` is the owner the message opens `tokenAccount` for, which is the only
+   * way a payee is ever read.
+   */
+  payment: DescribedSwapPayment | null;
+}
+
+export interface DescribedSwapPayment {
+  to: PublicKey;
+  tokenAccount: PublicKey;
+  mint: PublicKey;
+  /** In the mint's smallest units. */
+  amount: bigint;
 }
 
 export interface SettingsChangeDescription {
@@ -305,6 +319,18 @@ interface DecodedSwap {
   sourceMint: PublicKey;
   destinationMint: PublicKey;
   rentRefundTo: PublicKey | null;
+  /** Held to the swap already; who it pays is read once the opens are known. */
+  payment: ReadPayment | null;
+}
+
+/** A TransferChecked out of a vault, read as it stands. */
+interface ReadPayment {
+  tokenProgram: PublicKey;
+  source: PublicKey;
+  mint: PublicKey;
+  tokenAccount: PublicKey;
+  authority: PublicKey;
+  amount: bigint;
 }
 
 /** A `shared_accounts_route`, held to everything that can be read off it. */
@@ -338,11 +364,21 @@ interface DecodedSwapTidy {
   consensus: PublicKey;
   signers: PublicKey[];
   vault: PublicKey;
+  closesWrappedSol: boolean;
   rentRefundTo: PublicKey | null;
+  payment: ReadPayment | null;
 }
 
 type Decoded =
-  | { kind: "spend"; spend: SpendDescription }
+  | {
+      kind: "spend";
+      spend: SpendDescription;
+      /**
+       * An above-limit token Spend, read raw. On its own it is a Spend; right
+       * after a swap on an allowance it is that swap paying on what it got.
+       */
+      payment?: ReadPayment | null;
+    }
   | DecodedSwap
   | DecodedSwapAllowance
   | { kind: "swap-route"; route: ReadRoute }
@@ -582,6 +618,7 @@ function decodeSyncSpend(accounts: PublicKey[], data: Buffer): Decoded {
     }
     return {
       kind: "spend",
+      payment: readPayment(only!),
       spend: {
         kind: "spend",
         vault: transfer.transfer.source,
@@ -662,9 +699,11 @@ function decodeSwap(
     wrapsInput = true;
   }
 
+  const tail = splitPayment(after);
+  if (tail.kind === "unknown") return tail;
   let closesWrappedSol = false;
   let rentRefundTo: PublicKey | null = null;
-  const [first, second, ...extra] = after;
+  const [first, second, ...extra] = tail.rest;
   if (extra.length > 0) {
     return unknown("swap is followed by more than unwrapping SOL");
   }
@@ -702,12 +741,18 @@ function decodeSwap(
       "swap wraps SOL without unwrapping what is left, or the reverse",
     );
   }
+  const payment = tail.payment;
+  const refused =
+    payment &&
+    holdPayment(payment, vault, destination, destinationMint, unwrapsOutput);
+  if (refused) return refused;
 
   return {
     kind: "swap",
     sourceMint,
     destinationMint,
     rentRefundTo,
+    payment,
     swap: {
       kind: "swap",
       vault,
@@ -723,8 +768,98 @@ function decodeSwap(
         terms.slippageBps,
       ),
       refundsRent: rentRefundTo !== null,
+      payment: null,
     },
   };
+}
+
+/**
+ * A payment rides last, after everything else a swap does. Anything shaped
+ * like a TransferChecked there has to read as one exactly.
+ */
+function splitPayment(
+  after: InnerInstruction[],
+):
+  | { kind: "ok"; rest: InnerInstruction[]; payment: ReadPayment | null }
+  | UnknownDescription {
+  const last = after[after.length - 1];
+  if (!last || !isTransferCheckedShaped(last)) {
+    return { kind: "ok", rest: after, payment: null };
+  }
+  const payment = readPayment(last);
+  if (!payment) return unknown("swap is followed by a malformed payment");
+  return { kind: "ok", rest: after.slice(0, -1), payment };
+}
+
+function isTransferCheckedShaped(ix: InnerInstruction): boolean {
+  return (
+    (ix.programId.equals(TOKEN_PROGRAM_ID) ||
+      ix.programId.equals(TOKEN_2022_PROGRAM_ID)) &&
+    ix.data[0] === TOKEN_TRANSFER_CHECKED
+  );
+}
+
+function readPayment(ix: InnerInstruction): ReadPayment | null {
+  const [source, mint, tokenAccount, authority] = ix.accounts;
+  if (
+    !isTransferCheckedShaped(ix) ||
+    ix.data.length !== 10 ||
+    ix.accounts.length !== 4 ||
+    !source ||
+    !mint ||
+    !tokenAccount ||
+    !authority
+  ) {
+    return null;
+  }
+  return {
+    tokenProgram: ix.programId,
+    source,
+    mint,
+    tokenAccount,
+    authority,
+    amount: ix.data.readBigUInt64LE(1),
+  };
+}
+
+/**
+ * A payment may only pass on what the swap just paid the vault: the same
+ * asset, out of the very account the route paid into, on the vault's own
+ * authority, and never as native SOL.
+ */
+function holdPayment(
+  payment: ReadPayment,
+  vault: PublicKey,
+  routeDestination: PublicKey,
+  destinationMint: PublicKey,
+  unwrapsOutput: boolean,
+): UnknownDescription | null {
+  if (!payment.authority.equals(vault)) {
+    return unknown(
+      "the swap's payment is made by someone other than the vault",
+    );
+  }
+  if (unwrapsOutput || destinationMint.equals(WRAPPED_SOL_MINT)) {
+    return unknown("the swap pays on native SOL");
+  }
+  if (!payment.mint.equals(destinationMint)) {
+    return unknown("the swap pays on an asset other than the one it receives");
+  }
+  if (
+    !payment.source.equals(routeDestination) ||
+    !payment.source.equals(
+      associatedTokenAddress(vault, payment.mint, payment.tokenProgram),
+    )
+  ) {
+    return unknown(
+      "the swap's payment does not draw on the account the route pays into",
+    );
+  }
+  if (payment.amount === 0n) return unknown("the swap pays on nothing");
+  if (isAssociatedTokenAccount(payment.tokenAccount, vault, payment.mint)) {
+    return unknown("the swap pays the vault itself");
+  }
+  return null;
 }
 
 /**
@@ -849,13 +984,16 @@ function decodeAroundASwap(
     };
   }
 
-  const [first, second, ...extra] = inner;
+  const first = inner[0];
   if (
     first &&
     first.programId.equals(TOKEN_PROGRAM_ID) &&
     first.data.length === 1 &&
     first.data[0] === TOKEN_CLOSE_ACCOUNT
   ) {
+    const tail = splitPayment(inner.slice(1));
+    if (tail.kind === "unknown") return tail;
+    const [second, ...extra] = tail.rest;
     const vault = first.accounts[2];
     if (
       extra.length > 0 ||
@@ -885,7 +1023,15 @@ function decodeAroundASwap(
       }
       rentRefundTo = refund.to;
     }
-    return { kind: "swap-tidy", consensus, signers, vault, rentRefundTo };
+    return {
+      kind: "swap-tidy",
+      consensus,
+      signers,
+      vault,
+      closesWrappedSol: true,
+      rentRefundTo,
+      payment: tail.payment,
+    };
   }
   return null;
 }
@@ -1059,16 +1205,17 @@ function assemble(
   const transfers = decoded.filter((d) => d.kind === "transfer");
   const opens = decoded.filter((d) => d.kind === "open-token-account");
 
-  const aroundASwap = decoded.filter(
-    (d) =>
-      d.kind === "swap-allowance" ||
-      d.kind === "swap-route" ||
-      d.kind === "swap-tidy",
-  );
+  const isAroundASwap = (d: Decoded) =>
+    d.kind === "swap-allowance" ||
+    d.kind === "swap-route" ||
+    d.kind === "swap-tidy";
+  const aroundASwap = decoded.filter(isAroundASwap);
   if (aroundASwap.length > 0) {
+    const paysOn = paymentAfterAllowanceSwap(decoded, isAroundASwap);
+    if (paysOn) aroundASwap.push(paysOn);
     if (
       swaps.length ||
-      spends.length ||
+      spends.length > (paysOn ? 1 : 0) ||
       proposes.length ||
       proposals.length ||
       votes.length ||
@@ -1151,6 +1298,37 @@ function assemble(
 }
 
 /**
+ * On an allowance with no wrapped SOL to close, a payment is the trailing
+ * instruction alone, and that reads as an ordinary Spend. It is taken as the
+ * swap's only when it is the last thing the vault does, straight after the
+ * route; anywhere else it stays a Spend and the swap is refused for it.
+ */
+function paymentAfterAllowanceSwap(
+  decoded: Decoded[],
+  isAroundASwap: (d: Decoded) => boolean,
+): DecodedSwapTidy | null {
+  const parts = decoded.filter((d) => isAroundASwap(d) || d.kind === "spend");
+  const last = parts[parts.length - 1];
+  const before = parts[parts.length - 2];
+  if (
+    last?.kind !== "spend" ||
+    !last.payment ||
+    before?.kind !== "swap-route"
+  ) {
+    return null;
+  }
+  return {
+    kind: "swap-tidy",
+    consensus: last.spend.consensus,
+    signers: last.spend.signers,
+    vault: last.payment.authority,
+    closesWrappedSol: false,
+    rentRefundTo: null,
+    payment: last.payment,
+  };
+}
+
+/**
  * Reads an allowance, a route and a tidy-up as the one swap they have to be.
  *
  * Nothing on chain ties the three together, so everything that makes them a
@@ -1220,7 +1398,7 @@ function joinAllowanceSwap(parts: Decoded[]): DecodedSwap | UnknownDescription {
     WRAPPED_SOL_MINT,
     TOKEN_PROGRAM_ID,
   );
-  const closesWrappedSol = tidy !== undefined;
+  const closesWrappedSol = tidy?.closesWrappedSol ?? false;
   const { wrapsInput } = allowance;
   const unwrapsOutput =
     closesWrappedSol && route.destination.equals(wrappedSol) && !wrapsInput;
@@ -1230,12 +1408,24 @@ function joinAllowanceSwap(parts: Decoded[]): DecodedSwap | UnknownDescription {
     );
   }
   const rentRefundTo = tidy?.rentRefundTo ?? null;
+  const payment = tidy?.payment ?? null;
+  const refused =
+    payment &&
+    holdPayment(
+      payment,
+      vault,
+      route.destination,
+      route.destinationMint,
+      unwrapsOutput,
+    );
+  if (refused) return refused;
 
   return {
     kind: "swap",
     sourceMint: route.sourceMint,
     destinationMint: route.destinationMint,
     rentRefundTo,
+    payment,
     swap: {
       kind: "swap",
       vault,
@@ -1251,6 +1441,7 @@ function joinAllowanceSwap(parts: Decoded[]): DecodedSwap | UnknownDescription {
         route.terms.slippageBps,
       ),
       refundsRent: rentRefundTo !== null,
+      payment: null,
     },
   };
 }
@@ -1258,7 +1449,9 @@ function joinAllowanceSwap(parts: Decoded[]): DecodedSwap | UnknownDescription {
 /**
  * A swap may open the vault's own account for either side of the pair, and
  * nothing else: an account opened for anyone but the vault is rent spent on a
- * stranger, and one for a third mint has no part in the swap.
+ * stranger, and one for a third mint has no part in the swap. The one
+ * exception is the account a payment lands in, which the fee payer opens and
+ * which names the payee.
  */
 function assembleSwap(
   decoded: DecodedSwap,
@@ -1269,6 +1462,36 @@ function assembleSwap(
   const { swap } = decoded;
   if (!swap.vault.equals(context.addresses.vault)) {
     return unknown("the swap spends from an account other than this one");
+  }
+  let payment: DescribedSwapPayment | null = null;
+  if (decoded.payment) {
+    const paid = decoded.payment;
+    const payee = opens.filter((open) => open.ata.equals(paid.tokenAccount));
+    const open = payee[0];
+    if (!open || payee.length > 1) {
+      return unknown(
+        "the swap pays a token account the message does not open for its owner",
+      );
+    }
+    if (
+      !open.payer.equals(feePayer) ||
+      !open.mint.equals(paid.mint) ||
+      !paid.tokenAccount.equals(
+        associatedTokenAddress(open.owner, paid.mint, paid.tokenProgram),
+      )
+    ) {
+      return unknown("the swap's payee account is not opened as it should be");
+    }
+    if (open.owner.equals(swap.vault)) {
+      return unknown("the swap pays the vault itself");
+    }
+    payment = {
+      to: open.owner,
+      tokenAccount: paid.tokenAccount,
+      mint: paid.mint,
+      amount: paid.amount,
+    };
+    opens = opens.filter((other) => other !== open);
   }
   if (opens.length > 2) return unknown("opens more than a swap's two accounts");
   for (const open of opens) {
@@ -1298,7 +1521,7 @@ function assembleSwap(
       return unknown("the swap refunds rent the fee payer did not put up");
     }
   }
-  return swap;
+  return { ...swap, payment };
 }
 
 /**

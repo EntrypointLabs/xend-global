@@ -244,6 +244,11 @@ export interface ExpectedSwap {
    * account only when the fee payer is the one opening it.
    */
   wrappedSolAccountExists: boolean;
+  /**
+   * Part of what the swap receives, paid on in the same transaction, as a
+   * sale for naira pays the payout partner. Absent when the swap pays no one.
+   */
+  payment?: { to: string; mint: string; amountRaw: string };
 }
 
 /**
@@ -312,6 +317,24 @@ export function checkSwap(
   }
   if (description.refundsRent && expected.wrappedSolAccountExists) {
     return "it takes back rent this account already paid";
+  }
+  const { payment } = description;
+  if (payment && !expected.payment) {
+    return "it pays someone it should not";
+  }
+  if (!payment && expected.payment) {
+    return "it does not make the payment";
+  }
+  if (payment && expected.payment) {
+    if (payment.to.toBase58() !== expected.payment.to) {
+      return "it pays someone other than the payout partner";
+    }
+    if (payment.mint.toBase58() !== expected.payment.mint) {
+      return "it pays out a different currency";
+    }
+    if (payment.amount !== BigInt(expected.payment.amountRaw)) {
+      return "it pays out a different amount";
+    }
   }
   return null;
 }

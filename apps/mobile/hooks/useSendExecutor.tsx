@@ -25,6 +25,7 @@ import { getUsdcMint } from "@/utils/cluster";
 import { showToast } from "@/utils/toast";
 import { bucketAmount, trackFlow } from "@/utils/analytics";
 import {
+  bankOrderFundable,
   fiatErrorCode,
   fiatErrorMessage,
   minorToPlain,
@@ -59,6 +60,8 @@ const TOO_SLOW = "This took too long. Nothing has been sent.";
 const UNKNOWN_OUTCOME =
   "We could not tell whether it went through. Sending again cannot send twice.";
 const SOMETHING_WRONG = "Something went wrong. Nothing has been sent.";
+const BANK_ORDER_EXPIRED =
+  "This transfer timed out. Nothing has been sent. Go back and try again.";
 const EMPTY_ADDRESS_NEEDS_MORE_SOL =
   "That address is empty, so it needs at least 0.00089 SOL to open. Send a little more.";
 const TOKEN_CANNOT_BE_SENT =
@@ -189,7 +192,6 @@ async function waitForTransfer(
 
 const ORDER_POLL_MS = 5_000;
 const ORDER_POLL_LIMIT = 120;
-export const BANK_SEND_ROUTE = "paycrest:usdc-ngn";
 
 /** The payout's settled state, or "pending" while it is still moving. */
 async function waitForFiatOrder(
@@ -473,13 +475,14 @@ export function useSendExecutor() {
    */
   const prepareBank = useCallback(
     async (
+      routeId: string,
       recipient: BankRecipient,
       recipientMinor: string,
       note = ""
     ): Promise<BankPrepared> => {
       try {
         const quote = await apiClient.fiatQuote(
-          BANK_SEND_ROUTE,
+          routeId,
           recipientMinor,
           "credit"
         );
@@ -533,7 +536,7 @@ export function useSendExecutor() {
     async (order: FiatOrder): Promise<SendStart> => {
       const flow = trackFlow("naira_withdraw", {
         rail: "bank",
-        provider: "paycrest",
+        provider: order.route.provider,
         token: "USDC",
         amount_bucket: bucketAmount(
           minorToPlain(order.quote.credit.amountMinor, 2),
@@ -545,6 +548,8 @@ export function useSendExecutor() {
         flow.failed("missing_deposit");
         return { status: "failed", reason: SOMETHING_WRONG };
       }
+      if (!bankOrderFundable(order))
+        return { status: "failed", reason: BANK_ORDER_EXPIRED };
       const start = await sendCrypto(
         depositAddress,
         minorToPlain(depositAmount.amountMinor, depositAmount.decimals),
