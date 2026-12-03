@@ -6,7 +6,7 @@ import { DbService } from '../db/db.service';
 import { fiatOrders, smartAccounts, transfers } from '../db/schema';
 import type { FiatMoney, FiatStatus } from './fiat-provider.interface';
 import type { FiatOrder } from './fiat.types';
-import { bankLogoKey } from './providers/paycrest/bank-logos';
+import { bankLogoKey } from './providers/bank-logos';
 
 /** What Activity needs to show a ramp transfer in naira rather than as a token move. */
 export interface RampDetails {
@@ -60,7 +60,8 @@ function fiatLeg(order: FiatOrder): FiatMoney | null {
     const naira = order.instructions.transferAmount ?? quote.debit;
     return naira.currency === 'NGN' ? naira : null;
   }
-  return quote.credit.currency === 'NGN' ? quote.credit : null;
+  const paid = order.fiatPaid ?? quote.credit;
+  return paid.currency === 'NGN' ? paid : null;
 }
 
 function usdcLeg(order: FiatOrder): FiatMoney | null {
@@ -132,8 +133,8 @@ function withinTolerance(actual: bigint, expected: bigint): boolean {
 /**
  * Pairs on-chain transfers with the naira orders behind them.
  *
- * A bank send pays a deposit address opened for that order alone, so the
- * address is proof. A deposit is matched by the signature its partner reports,
+ * A bank send pays its order's deposit address. PAJ hands an unfunded
+ * address to a later order, so one address can belong to several orders. A deposit is matched by the signature its partner reports,
  * or, before that report lands, by an arrival of the quoted size shortly after
  * the order was opened.
  */
@@ -147,15 +148,17 @@ export function matchRampOrders(
   const live = orders.filter((o) => !o.simulation);
 
   const bySignature = new Map<string, FiatOrder>();
-  const byDeposit = new Map<string, FiatOrder>();
+  const byDeposit = new Map<string, FiatOrder[]>();
   const byRefund = new Map<string, FiatOrder>();
   for (const order of live) {
     if (order.route.direction === 'send' && order.refundSignature)
       byRefund.set(order.refundSignature, order);
     if (order.route.direction === 'receive' && order.settlementSignature)
       bySignature.set(order.settlementSignature, order);
-    if (order.route.direction === 'send' && order.instructions.depositAddress)
-      byDeposit.set(order.instructions.depositAddress, order);
+    const address =
+      order.route.direction === 'send' && order.instructions.depositAddress;
+    if (address)
+      byDeposit.set(address, [...(byDeposit.get(address) ?? []), order]);
   }
 
   const claim = (transfer: RampTransferRef, order: FiatOrder) => {
@@ -180,7 +183,7 @@ export function matchRampOrders(
     }
     const order =
       transfer.direction === 'SEND'
-        ? byDeposit.get(transfer.toAddress)
+        ? payoutFor(transfer, byDeposit.get(transfer.toAddress), claimed)
         : transfer.signature
           ? bySignature.get(transfer.signature)
           : undefined;
@@ -213,6 +216,29 @@ export function matchRampOrders(
     if (hit) claim(hit, order);
   }
   return matched;
+}
+
+/**
+ * The order a payment to a deposit address funded: one opened before it, for
+ * exactly the amount sent if any, else the latest one opened before it.
+ */
+function payoutFor(
+  transfer: RampTransferRef,
+  orders: FiatOrder[] | undefined,
+  claimed: Set<string>,
+): FiatOrder | undefined {
+  const open = (orders ?? [])
+    .filter(
+      (o) =>
+        !claimed.has(o.id) &&
+        Date.parse(o.createdAt) <= transfer.createdAt.getTime(),
+    )
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  return (
+    open.find(
+      (o) => o.instructions.depositAmount?.amountMinor === transfer.amountRaw,
+    ) ?? open[0]
+  );
 }
 
 @Injectable()

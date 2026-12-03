@@ -32,3 +32,15 @@ export function useFiatOrder(id: string | null) {
     refetchInterval: 5000,
   });
 }
+
+/** The server picks each Account's bank-send partner; it rarely changes. */
+export function useBankSendRoute() {
+  const { isAuthenticated } = useAuth();
+  const userId = useUserId();
+  return useQuery({
+    queryKey: ["fiat", "bank-send-route", userId],
+    queryFn: () => apiClient.fiatBankSendRoute(),
+    enabled: Boolean(isAuthenticated),
+    staleTime: 5 * 60_000,
+  });
+}

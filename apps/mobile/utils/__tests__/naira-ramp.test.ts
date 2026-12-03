@@ -1,5 +1,8 @@
 import {
+  BANK_FUNDING_MARGIN_MS,
+  bankOrderFundable,
   FiatOrderSchema,
+  type FiatOrder,
   fiatErrorCode,
   fiatErrorMessage,
   minorToPlain,
@@ -96,8 +99,8 @@ describe("naira ramp helpers", () => {
       decimals: currency === "NGN" ? 2 : 6,
     });
     const route = {
-      id: "paycrest:usdc-ngn",
-      provider: "paycrest",
+      id: "paj:usdc-ngn",
+      provider: "paj",
       direction: "send",
       environment: "production",
       sourceCurrency: "USDC",
@@ -141,5 +144,32 @@ describe("naira ramp helpers", () => {
       simulation: false,
     });
     expect(order.instructions.depositAmount?.amountMinor).toBe("30100000");
+  });
+});
+
+describe("bankOrderFundable", () => {
+  const now = Date.parse("2026-12-02T12:00:00.000Z");
+  const order = (expiresAt?: string) =>
+    ({
+      instructions: { kind: "crypto_transfer", message: "", expiresAt },
+    }) as FiatOrder;
+
+  it("pays an order well inside its window", () => {
+    expect(bankOrderFundable(order("2026-12-02T12:15:00.000Z"), now)).toBe(
+      true
+    );
+  });
+
+  it("refuses an order that expired or is about to", () => {
+    expect(bankOrderFundable(order("2026-12-02T11:59:00.000Z"), now)).toBe(
+      false
+    );
+    const edge = new Date(now + BANK_FUNDING_MARGIN_MS).toISOString();
+    expect(bankOrderFundable(order(edge), now)).toBe(false);
+  });
+
+  it("refuses an order with no deadline", () => {
+    expect(bankOrderFundable(order(undefined), now)).toBe(false);
+    expect(bankOrderFundable(order("soon"), now)).toBe(false);
   });
 });
