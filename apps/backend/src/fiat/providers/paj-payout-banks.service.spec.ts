@@ -1,4 +1,4 @@
-import { PayoutBanksService } from './payout-banks.service';
+import { PajPayoutBanksService } from './paj-payout-banks.service';
 import {
   PajRequestError,
   type PajClient,
@@ -11,7 +11,7 @@ const errorCode = (code: string): unknown => {
   return expect.objectContaining({ response });
 };
 
-describe('PayoutBanksService.list', () => {
+describe('PajPayoutBanksService.list', () => {
   it('sorts by name and names the bundled logo for banks that have one', async () => {
     const paj = {
       getBanks: jest.fn().mockResolvedValue([
@@ -21,7 +21,7 @@ describe('PayoutBanksService.list', () => {
       ]),
     } as unknown as PajClient;
 
-    const { banks } = await new PayoutBanksService(paj).list();
+    const { banks } = await new PajPayoutBanksService(paj).list();
 
     expect(banks).toEqual([
       { code: '999999', name: 'A New Bank', logoKey: null },
@@ -31,7 +31,7 @@ describe('PayoutBanksService.list', () => {
   });
 });
 
-describe('PayoutBanksService.candidates', () => {
+describe('PajPayoutBanksService.candidates', () => {
   it('offers the banks whose NUBAN check digit fits the number, under their payout codes', async () => {
     const serial = '012345678';
     const gtbank = `${serial}${nubanCheckDigit('000058', serial)}`;
@@ -42,14 +42,14 @@ describe('PayoutBanksService.candidates', () => {
       ]),
     } as unknown as PajClient;
 
-    const { banks } = await new PayoutBanksService(paj).candidates(gtbank);
+    const { banks } = await new PajPayoutBanksService(paj).candidates(gtbank);
 
     expect(banks.map((bank) => bank.code)).toContain('000013');
     expect(banks.map((bank) => bank.code)).not.toContain('999999');
   });
 });
 
-describe('PayoutBanksService.lookup', () => {
+describe('PajPayoutBanksService.lookup', () => {
   it('names the holder the bank returned', async () => {
     const paj = {
       registerBankAccount: jest.fn().mockResolvedValue({
@@ -62,7 +62,7 @@ describe('PayoutBanksService.lookup', () => {
     } as unknown as PajClient;
 
     await expect(
-      new PayoutBanksService(paj).lookup('000013', '0123456789'),
+      new PajPayoutBanksService(paj).lookup('000013', '0123456789'),
     ).resolves.toEqual({ accountName: 'ADA OBI' });
   });
 
@@ -71,7 +71,7 @@ describe('PayoutBanksService.lookup', () => {
       .fn()
       .mockRejectedValueOnce(new PajRequestError(400, 'account not found'))
       .mockRejectedValueOnce(new PajRequestError(502, 'bad gateway'));
-    const service = new PayoutBanksService({
+    const service = new PajPayoutBanksService({
       registerBankAccount,
     } as unknown as PajClient);
 

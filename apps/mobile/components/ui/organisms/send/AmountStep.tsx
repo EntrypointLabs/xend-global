@@ -20,6 +20,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { formatAmount, truncateAddress } from "@/utils/helper";
 import { useBalances } from "@/hooks/useBalances";
 import { useEarnPosition } from "@/hooks/useEarn";
+import { useBankSendRoute } from "@/hooks/useFiat";
 import HapticPressable from "../../atoms/HapticPressable";
 import { cn } from "@/utils/cn";
 import { usePalette } from "@/hooks/usePalette";
@@ -34,11 +35,7 @@ import {
   type FiatOrder,
 } from "@/utils/fiat";
 import { Footnote, PillButton } from "@/components/ui/kit";
-import {
-  BANK_SEND_ROUTE,
-  useSendExecutor,
-  type SendStart,
-} from "@/hooks/useSendExecutor";
+import { useSendExecutor, type SendStart } from "@/hooks/useSendExecutor";
 import { groupAccountNumber, type BankRecipient } from "./bankAccount";
 import { BankLogo } from "./BankLogo";
 import { BankSheetFooter, BankSheetTop, DISPLAY } from "./BankSheetParts";
@@ -212,10 +209,15 @@ function BankAmountStep({
   }, [minor]);
 
   const kobo = minor ? BigInt(minor) : 0n;
+  const bankRoute = useBankSendRoute();
+  const routeId = bankRoute.data ?? null;
   const quote = useQuery({
-    queryKey: ["fiat", "quote", BANK_SEND_ROUTE, "credit", debounced],
-    queryFn: () => apiClient.fiatQuote(BANK_SEND_ROUTE, debounced!, "credit"),
-    enabled: debounced !== null && BigInt(debounced) >= MIN_PAYOUT_KOBO,
+    queryKey: ["fiat", "quote", routeId, "credit", debounced],
+    queryFn: () => apiClient.fiatQuote(routeId!, debounced!, "credit"),
+    enabled:
+      routeId !== null &&
+      debounced !== null &&
+      BigInt(debounced) >= MIN_PAYOUT_KOBO,
     staleTime: 60_000,
     placeholderData: (previous) => previous,
   });
@@ -231,7 +233,8 @@ function BankAmountStep({
   const priced =
     quote.data && debounced === minor && !tooSmall ? quote.data : null;
   const short = priced ? BigInt(priced.debit.amountMinor) > usdcMinor : false;
-  const ready = kobo >= MIN_PAYOUT_KOBO && !short && !reached;
+  const ready =
+    routeId !== null && kobo >= MIN_PAYOUT_KOBO && !short && !reached;
   const naira = displayMoney("NGN", (minor ?? "0").toString());
   const cashLabel = usdcAsDollars(usdcMinor, "down");
   // Home's headline also counts investments and Earn; only cash can be paid
@@ -263,7 +266,7 @@ function BankAmountStep({
   const handleContinue = async () => {
     Keyboard.dismiss();
     setWritingNote(false);
-    if (busy || !ready || !minor) return;
+    if (busy || !ready || !minor || !routeId) return;
     if (overLimit) {
       openVerify();
       return;
@@ -272,7 +275,7 @@ function BankAmountStep({
     setBusy(true);
     setFailure(null);
     try {
-      const prepared = await prepareBank(recipient, minor, note);
+      const prepared = await prepareBank(routeId, recipient, minor, note);
       if (prepared.status === "review") setReview(prepared.order);
       else if (prepared.status === "verify") openVerify();
       else if (prepared.status === "failed") setFailure(prepared.reason);
@@ -313,36 +316,41 @@ function BankAmountStep({
   // One line under the amount: what it costs before the fee, or what is wrong.
   const helper: { text: string; tone: "muted" | "error" } = failure
     ? { text: failure, tone: "error" }
-    : tooSmall
-      ? { text: "The smallest bank transfer is ₦1,000.", tone: "error" }
-      : short
-        ? {
-            text: elsewhere
-              ? `More than your ${cashLabel} in cash. Earn and investments can't go to a bank.`
-              : `More than your ${cashLabel}.`,
-            tone: "error",
-          }
-        : overLimit && left !== null
+    : bankRoute.isError
+      ? {
+          text: "Bank transfers are unavailable right now. Try again shortly.",
+          tone: "error",
+        }
+      : tooSmall
+        ? { text: "The smallest bank transfer is ₦1,000.", tone: "error" }
+        : short
           ? {
-              text: `Over the ${displayMoney("NGN", left.toString())} you can send today without verifying.`,
+              text: elsewhere
+                ? `More than your ${cashLabel} in cash. Earn and investments can't go to a bank.`
+                : `More than your ${cashLabel}.`,
               tone: "error",
             }
-          : reached && left !== null
+          : overLimit && left !== null
             ? {
-                text:
-                  limits.data?.verified || !limits.data?.verifiedLimitMinor
-                    ? `Over the ${displayMoney("NGN", left.toString())} you can send today.`
-                    : `Over the ${displayMoney("NGN", limits.data.verifiedLimitMinor)} anyone can send in 24 hours, even after verifying.`,
+                text: `Over the ${displayMoney("NGN", left.toString())} you can send today without verifying.`,
                 tone: "error",
               }
-            : kobo >= MIN_PAYOUT_KOBO
+            : reached && left !== null
               ? {
-                  text: priced
-                    ? `About ${usdcAsDollars(priced.debit.amountMinor, "nearest")} plus a small fee`
-                    : "Checking the rate…",
-                  tone: "muted",
+                  text:
+                    limits.data?.verified || !limits.data?.verifiedLimitMinor
+                      ? `Over the ${displayMoney("NGN", left.toString())} you can send today.`
+                      : `Over the ${displayMoney("NGN", limits.data.verifiedLimitMinor)} anyone can send in 24 hours, even after verifying.`,
+                  tone: "error",
                 }
-              : { text: "", tone: "muted" };
+              : kobo >= MIN_PAYOUT_KOBO
+                ? {
+                    text: priced
+                      ? `About ${usdcAsDollars(priced.debit.amountMinor, "nearest")} plus a small fee`
+                      : "Checking the rate…",
+                    tone: "muted",
+                  }
+                : { text: "", tone: "muted" };
 
   return (
     <Pressable accessible={false} onPress={Keyboard.dismiss} className="flex-1">

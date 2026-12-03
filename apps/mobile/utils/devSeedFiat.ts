@@ -506,6 +506,11 @@ export const demoFiat = {
     return publicOrder(order);
   },
 
+  async bankSendRoute() {
+    await latency();
+    return "paj:usdc-ngn";
+  },
+
   async payoutBanks() {
     await latency();
     return DEMO_BANKS;

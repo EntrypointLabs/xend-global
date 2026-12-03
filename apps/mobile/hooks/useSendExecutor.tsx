@@ -185,7 +185,6 @@ async function waitForTransfer(
 
 const ORDER_POLL_MS = 5_000;
 const ORDER_POLL_LIMIT = 120;
-export const BANK_SEND_ROUTE = "paj:usdc-ngn";
 
 /** The payout's settled state, or "pending" while it is still moving. */
 async function waitForFiatOrder(
@@ -449,13 +448,14 @@ export function useSendExecutor() {
    */
   const prepareBank = useCallback(
     async (
+      routeId: string,
       recipient: BankRecipient,
       recipientMinor: string,
       note = ""
     ): Promise<BankPrepared> => {
       try {
         const quote = await apiClient.fiatQuote(
-          BANK_SEND_ROUTE,
+          routeId,
           recipientMinor,
           "credit"
         );

@@ -1,8 +1,7 @@
 /**
  * Payout bank code to the logo the app bundles for it, so the app shows a
- * monogram for any bank missing here. Bank sends now carry PAJ's codes, which
- * are NIBSS NIP institution codes. Paycrest's letter codes stay so Activity
- * can still draw the logo on sends made before the switch.
+ * monogram for any bank missing here. PAJ sends carry NIBSS NIP institution
+ * codes and Paycrest sends carry Paycrest's letter codes, so both are kept.
  */
 export const BANK_LOGO_KEYS: Readonly<Record<string, string>> = {
   '000013': 'gtbank',
@@ -109,3 +108,30 @@ export const PAYOUT_CODE_BY_NUBAN_CODE: Readonly<Record<string, string>> = {
   '076': '000008',
   '090645': '090645',
 };
+
+/**
+ * The bank codes the NUBAN check-digit guess uses (banking/nuban.ts), mapped
+ * to Paycrest's ids, so a guess can be offered as a payout bank.
+ */
+export const PAYCREST_BY_NUBAN_CODE: Readonly<Record<string, string>> = {
+  '305': 'OPAYNGPC',
+  '090405': 'MONINGPC',
+  '100033': 'PALMNGPC',
+  '058': 'GTBINGLA',
+  '044': 'ABNGNGLA',
+  '057': 'ZEIBNGLA',
+  '033': 'UNAFNGLA',
+  '011': 'FBNINGLA',
+  '090267': 'KUDANGPC',
+  '035': 'WEMANGLA',
+  '070': 'FIDTNGLA',
+  '214': 'FCMBNGLA',
+  '232': 'NAMENGLA',
+  '032': 'UBNINGLA',
+  '039': 'SBICNGLX',
+  '050': 'ECOCNGLA',
+  '076': 'PRDTNGLA',
+  '090645': 'NOMBNGPC',
+};
+
+export type PayoutBank = { code: string; name: string; logoKey: string | null };
