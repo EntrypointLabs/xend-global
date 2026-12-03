@@ -105,8 +105,10 @@ function useSessionAnalytics(ready: boolean, authenticated: boolean) {
     last.current = authenticated;
     if (before === false && authenticated) {
       analytics.track("merchant_signed_in", {});
-    } else if (before === true && !authenticated) {
-      analytics.track("merchant_signed_out", {});
+    } else if (!authenticated && before !== false) {
+      // The identity persists across visits, so a page that loads signed out
+      // drops it too; only an observed sign-out is reported as one.
+      if (before === true) analytics.track("merchant_signed_out", {});
       analytics.reset();
     }
   }, [ready, authenticated]);

@@ -41,6 +41,8 @@ type Pending = {
   lastValidBlockHeight?: number;
   provider: EarnProviderId;
   action: EarnAction;
+  /** The analytics props of the screen that signed it, for a later resume. */
+  track?: FlowProps;
 };
 type Outcome =
   | { status: "confirmed" }
@@ -95,6 +97,8 @@ export function useExecuteEarn() {
               typeof parsed.signed === "string" &&
               parsed.signed.length < 2000
             ) {
+              if (typeof parsed.track !== "object" || !parsed.track)
+                delete parsed.track;
               pending.current = parsed;
               setPending(true);
             }
@@ -124,9 +128,16 @@ export function useExecuteEarn() {
       track?: FlowProps
     ): Promise<Outcome> => {
       if (locked.current) return { status: "pending" };
+      // Finishing a saved approval is reported as the move that was signed,
+      // whichever product or direction the screen now shows.
+      const saved = pending.current;
       const flow = trackFlow(
-        action === "deposit" ? "earn_deposit" : "earn_withdraw",
-        { provider, ...track }
+        (saved?.action ?? action) === "deposit"
+          ? "earn_deposit"
+          : "earn_withdraw",
+        saved
+          ? { provider: saved.provider, ...saved.track }
+          : { provider, ...track }
       );
       if (!account || !storageKey || !ready) {
         flow.failed("not_ready");
@@ -340,6 +351,7 @@ export function useExecuteEarn() {
             provider,
             action,
             lastValidBlockHeight: prepared.lastValidBlockHeight,
+            ...(track ? { track } : {}),
           });
         }
         if (!live.current) return { status: "pending" };
