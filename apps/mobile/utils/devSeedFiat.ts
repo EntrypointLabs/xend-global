@@ -350,7 +350,8 @@ export const demoFiat = {
   async quote(
     routeId: string,
     amountMinor: string,
-    side: "debit" | "credit" = "debit"
+    side: "debit" | "credit" = "debit",
+    buys?: (usdcMinor: bigint) => FiatQuote["credit"]
   ): Promise<FiatQuote> {
     await latency();
     const route = this.routes().find((r) => r.id === routeId);
@@ -373,9 +374,20 @@ export const demoFiat = {
       debit: receive
         ? { currency: "NGN", amountMinor: naira.toString(), decimals: 2 }
         : { currency: "USDC", amountMinor: usdc.toString(), decimals: 6 },
-      credit: receive
-        ? { currency: "USDC", amountMinor: usdc.toString(), decimals: 6 }
-        : { currency: "NGN", amountMinor: naira.toString(), decimals: 2 },
+      credit: !receive
+        ? { currency: "NGN", amountMinor: naira.toString(), decimals: 2 }
+        : buys
+          ? buys(usdc)
+          : { currency: "USDC", amountMinor: usdc.toString(), decimals: 6 },
+      ...(receive && buys
+        ? {
+            usdcEquivalent: {
+              currency: "USDC",
+              amountMinor: usdc.toString(),
+              decimals: 6,
+            },
+          }
+        : {}),
       fees: [],
       fields: receive
         ? []

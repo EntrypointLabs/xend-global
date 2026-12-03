@@ -18,6 +18,8 @@ import {
   EARN_PROVIDER_NAMES,
   earnAmountLabel,
   earnUsdLabel,
+  rampTokenAmountLabel,
+  rampTokenSymbol,
   statusLabel,
   swapAmountLabel,
   swapPairLabel,
@@ -215,7 +217,16 @@ function RampItem({
   const isInactive =
     entry.status === "pending" || entry.status === "failed" || returned;
   const naira = formatNaira(ramp.fiatAmountMinor, ramp.fiatDecimals);
-  const dollars = formatDollarsMinor(entry.amountRaw, entry.decimals);
+  const tokenAmount = rampTokenAmountLabel(entry);
+  const tokenSymbol = rampTokenSymbol(entry);
+  const tokenMark = (
+    <TokenMark
+      mint={entry.mint}
+      label={tokenSymbol ?? "$"}
+      iconUrl={tokenSymbol ? entry.iconUrl : undefined}
+      size={26}
+    />
+  );
   const valueColorClass = isInactive
     ? tone.muted
     : isSend
@@ -231,11 +242,7 @@ function RampItem({
           where it came from on top, where it went below. */}
       <View className="h-[40px] w-[40px]">
         <View className="absolute left-0 top-0">
-          {isSend ? (
-            <TokenMark mint={entry.mint} label="$" size={26} />
-          ) : (
-            <RampMark ramp={ramp} size={26} />
-          )}
+          {isSend ? tokenMark : <RampMark ramp={ramp} size={26} />}
         </View>
         <View
           className={cn(
@@ -243,11 +250,7 @@ function RampItem({
             tone.cutout
           )}
         >
-          {isSend ? (
-            <RampMark ramp={ramp} size={26} />
-          ) : (
-            <TokenMark mint={entry.mint} label="$" size={26} />
-          )}
+          {isSend ? <RampMark ramp={ramp} size={26} /> : tokenMark}
         </View>
       </View>
       <View className="flex-1 flex-row items-center justify-between gap-3">
@@ -264,7 +267,7 @@ function RampItem({
               {rampCounterparty(ramp)}
             </Typography>
             <Typography weight="500" className={cn("text-sm", tone.muted)}>
-              {isSend ? " · USD → NGN" : " · NGN → USD"}
+              {isSend ? " · USD → NGN" : ` · NGN → ${tokenSymbol ?? "USD"}`}
             </Typography>
           </View>
         </View>
@@ -281,7 +284,7 @@ function RampItem({
             {naira}
           </Typography>
           <Typography weight="500" className={cn("text-xs", tone.muted)}>
-            {dollars}
+            {tokenAmount}
           </Typography>
         </View>
       </View>

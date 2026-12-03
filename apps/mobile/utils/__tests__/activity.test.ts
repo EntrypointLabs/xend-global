@@ -15,6 +15,8 @@ import {
   mapTransferRowToActivityEntry,
   mapTransferRowsToActivityEntries,
   pendingSwapEntries,
+  rampTokenAmountLabel,
+  rampTokenSymbol,
   statusLabel,
   swapAmountLabel,
   swapPairLabel,
@@ -1156,5 +1158,126 @@ describe("an Earn deposit or withdrawal", () => {
     expect(earnReceiptLabel(wd.earn!)).toBe("Kamino Withdrawal");
     expect(statusLabel({ ...entry, status: "pending" })).toBe("Depositing…");
     expect(statusLabel({ ...entry, status: "failed" })).toBe("Failed");
+  });
+});
+
+describe("naira ramps", () => {
+  const SOL = "So11111111111111111111111111111111111111112";
+  const PAYCREST = "PaycrestDeposit3333333333333333333333333333";
+  const ctx = { selfAddress: SELF, decimalsByMint: {} };
+  const ramp = (
+    overrides: Partial<NonNullable<TransferRow["ramp"]>> = {}
+  ): NonNullable<TransferRow["ramp"]> => ({
+    orderId: "order-1",
+    direction: "receive",
+    orderStatus: "completed",
+    fiatCurrency: "NGN",
+    fiatAmountMinor: "500000000",
+    fiatDecimals: 2,
+    rate: "1500.00",
+    tokenSymbol: "USDC",
+    tokenMint: null,
+    feeMinor: null,
+    counterpartyName: null,
+    bankName: null,
+    bankCode: null,
+    logoKey: null,
+    accountLast4: null,
+    ...overrides,
+  });
+
+  it("shows a USDC deposit in dollars, as before", () => {
+    const entry = mapTransferRowToActivityEntry(
+      makeRow({ direction: "RECEIVE", amountRaw: "3333333", ramp: ramp() }),
+      ctx
+    );
+    expect(rampTokenSymbol(entry)).toBeNull();
+    expect(rampTokenAmountLabel(entry)).toBe("$3.33");
+  });
+
+  it("reads a deposit from a backend that predates token fields as USDC", () => {
+    const { tokenSymbol, tokenMint, ...legacy } = ramp();
+    const entry = mapTransferRowToActivityEntry(
+      makeRow({ direction: "RECEIVE", amountRaw: "3333333", ramp: legacy }),
+      ctx
+    );
+    expect(rampTokenAmountLabel(entry)).toBe("$3.33");
+  });
+
+  it("shows a deposit that bought SOL in SOL, not dollars", () => {
+    const entry = mapTransferRowToActivityEntry(
+      makeRow({
+        direction: "RECEIVE",
+        mint: SOL,
+        amountRaw: "2000000000",
+        decimals: 9,
+        ramp: ramp({ tokenSymbol: "SOL", tokenMint: SOL }),
+      }),
+      ctx
+    );
+    expect(rampTokenSymbol(entry)).toBe("SOL");
+    expect(rampTokenAmountLabel(entry)).toBe("2 SOL");
+  });
+
+  it("keeps a sale paid out to a bank as that bank send, with the swap", () => {
+    const details = {
+      pay: {
+        mint: SOL,
+        amountRaw: "500000000",
+        decimals: 9,
+        tokenName: null,
+        tokenSymbol: null,
+        tokenIconUrl: null,
+      },
+      receive: {
+        mint: USDC_MINT,
+        amountRaw: "75000000",
+        decimals: 6,
+        tokenName: null,
+        tokenSymbol: "USDC",
+        tokenIconUrl: null,
+      },
+      venues: ["AlphaQ"],
+    };
+    const leg = (overrides: Partial<TransferRow>) =>
+      makeRow({ swap: true, swapDetails: details, ...overrides });
+    const payout = ramp({
+      direction: "send",
+      orderStatus: "processing",
+      counterpartyName: "Ada Obi",
+      bankName: "Kuda Microfinance Bank",
+    });
+    const entries = mapTransferRowsToActivityEntries(
+      [
+        leg({ id: "sold", mint: SOL, amountRaw: "500000000", decimals: 9 }),
+        leg({
+          id: "bought",
+          direction: "RECEIVE",
+          amountRaw: "75000000",
+          fromAddress: OTHER,
+          toAddress: SELF,
+        }),
+        leg({
+          id: "paid",
+          amountRaw: "75000000",
+          toAddress: PAYCREST,
+          ramp: payout,
+        }),
+      ],
+      ctx
+    );
+    expect(entries).toHaveLength(1);
+    const [entry] = entries;
+    expect(entry.id).toBe("paid");
+    expect(entry.ramp).toEqual(payout);
+    expect(entry.mint).toBe(USDC_MINT);
+    expect(entry.amountRaw).toBe("75000000");
+    expect(rampTokenAmountLabel(entry)).toBe("$75.00");
+    expect(statusLabel(entry)).toBe("Sent");
+    expect(entry.swap).toMatchObject({
+      pay: { mint: SOL, amountRaw: "500000000" },
+      receive: { mint: USDC_MINT, amountRaw: "75000000" },
+    });
+    expect(swapAmountLabel(entry.swap!.pay)).toBe("0.5 SOL");
   });
 });

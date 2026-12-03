@@ -1,5 +1,5 @@
 import type { SwapTokenCategory, SwapTokenListing } from "@/utils/swap";
-import { WRAPPED_SOL_MINT } from "@/utils/swap";
+import { SWAP_TOKEN_CATEGORIES, WRAPPED_SOL_MINT } from "@/utils/swap";
 import type {
   AccountResponse,
   ProvisioningStep,
@@ -828,4 +828,85 @@ export function seedSwapTokens(
   return all.filter((listed) =>
     category ? listed.category === category : listed.category === "crypto"
   );
+}
+
+interface SeedToken {
+  symbol: string;
+  decimals: number;
+  usdPrice: number;
+}
+
+function seedToken(mint: string): SeedToken | undefined {
+  const held: Record<string, SeedToken> = {
+    [getUsdcMint()]: { symbol: "USDC", decimals: 6, usdPrice: 1 },
+    [WRAPPED_SOL_MINT]: { symbol: "SOL", decimals: 9, usdPrice: 157.66 },
+    JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN: {
+      symbol: "JUP",
+      decimals: 6,
+      usdPrice: 0.7445,
+    },
+  };
+  if (held[mint]) return held[mint];
+  const listed = SWAP_TOKEN_CATEGORIES.flatMap((category) =>
+    seedSwapTokens("", category)
+  ).find((token) => token.mint === mint);
+  return listed?.usdPrice
+    ? {
+        symbol: listed.symbol,
+        decimals: listed.decimals,
+        usdPrice: listed.usdPrice,
+      }
+    : undefined;
+}
+
+/**
+ * A price for any pair the seed knows, at its listed rates with half a
+ * percent of room, so every Swap screen can be shown without a backend.
+ */
+export function seedSwapQuote(body: {
+  inputMint: string;
+  outputMint: string;
+  amountRaw: string;
+}) {
+  const pay = seedToken(body.inputMint);
+  const receive = seedToken(body.outputMint);
+  if (!pay || !receive) throw new Error("No seeded price for this pair");
+  const usd = (Number(body.amountRaw) / 10 ** pay.decimals) * pay.usdPrice;
+  const out = BigInt(
+    Math.floor((usd / receive.usdPrice) * 10 ** receive.decimals)
+  );
+  const slippageBps = 50;
+  return {
+    quoteId: `demo-quote-${Date.now()}`,
+    inputMint: body.inputMint,
+    outputMint: body.outputMint,
+    amountInRaw: body.amountRaw,
+    amountOutRaw: out.toString(),
+    minAmountOutRaw: (
+      (out * BigInt(10_000 - slippageBps)) /
+      10_000n
+    ).toString(),
+    slippageBps,
+    venue: "Jupiter",
+    venues: ["Jupiter"],
+    expiresAt: Math.floor(Date.now() / 1000) + 30,
+  };
+}
+
+/** What a naira deposit's USDC buys of a Swap token, as the partner would quote it. */
+export function seedReceiveCredit(usdcMinor: bigint, mint: string) {
+  const token = seedToken(mint);
+  if (!token) throw new Error("No seeded price for this token");
+  const quoted = seedSwapQuote({
+    inputMint: getUsdcMint(),
+    outputMint: mint,
+    amountRaw: usdcMinor.toString(),
+  });
+  return {
+    currency: token.symbol,
+    amountMinor: quoted.amountOutRaw,
+    decimals: token.decimals,
+    mint,
+    estimated: true as const,
+  };
 }

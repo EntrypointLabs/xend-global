@@ -4,7 +4,11 @@ import { and, eq, gte, inArray, lte, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { DbService } from '../db/db.service';
 import { fiatOrders, smartAccounts, transfers } from '../db/schema';
-import type { FiatMoney, FiatStatus } from './fiat-provider.interface';
+import type {
+  FiatMoney,
+  FiatStatus,
+  TokenMoney,
+} from './fiat-provider.interface';
 import type { FiatOrder } from './fiat.types';
 import { bankLogoKey } from './providers/bank-logos';
 
@@ -22,6 +26,10 @@ export interface RampDetails {
   fiatDecimals: number;
   /** Naira per dollar at the order's quote, as a decimal string with two places. */
   rate: string | null;
+  /** The token bought or spent: USDC, or the Swap token a deposit asked for. */
+  tokenSymbol: string;
+  /** Set only when that token is not USDC. */
+  tokenMint: string | null;
   /** The partner's fee on top, in USDC minor units; null when there was none. */
   feeMinor: string | null;
   /** The person paid, for a send. A deposit's payer is not something we learn. */
@@ -50,9 +58,16 @@ export interface RampTransferRef {
 // similar size is not taken for the naira.
 const FALLBACK_WINDOW_MS = 2 * 60 * 60_000;
 const FALLBACK_TOLERANCE_BPS = 200n;
+// A token deposit is swapped on delivery and may lose the token account's
+// rent, so its arrival can sit further from the estimate.
+const ESTIMATED_TOLERANCE_BPS = 1000n;
 const DEAD_ORDER = new Set(['expired', 'failed', 'returned', 'return_pending']);
 // The lookup reaches this far either side of a page of transfers.
 const LOOKUP_MARGIN_MS = 24 * 60 * 60_000;
+
+function isTokenMoney(money: FiatMoney | TokenMoney): money is TokenMoney {
+  return 'mint' in money;
+}
 
 function fiatLeg(order: FiatOrder): FiatMoney | null {
   const { quote, route } = order;
@@ -61,15 +76,29 @@ function fiatLeg(order: FiatOrder): FiatMoney | null {
     return naira.currency === 'NGN' ? naira : null;
   }
   const paid = order.fiatPaid ?? quote.credit;
-  return paid.currency === 'NGN' ? paid : null;
+  return !isTokenMoney(paid) && paid.currency === 'NGN' ? paid : null;
 }
 
 function usdcLeg(order: FiatOrder): FiatMoney | null {
-  const leg =
-    order.route.direction === 'receive'
-      ? order.quote.credit
-      : order.quote.debit;
-  return leg.currency === 'USDC' ? leg : null;
+  if (order.route.direction === 'send') {
+    return order.quote.debit.currency === 'USDC' ? order.quote.debit : null;
+  }
+  const credit = order.quote.credit;
+  if (isTokenMoney(credit)) return order.quote.usdcEquivalent ?? null;
+  return credit.currency === 'USDC' ? credit : null;
+}
+
+/** What a deposit delivers to the vault: USDC, or the token it bought. */
+function tokenLeg(order: FiatOrder): TokenMoney | null {
+  const credit = order.quote.credit;
+  return order.route.direction === 'receive' && isTokenMoney(credit)
+    ? credit
+    : null;
+}
+
+/** The mint the order's on-chain leg moves. */
+function legMint(order: FiatOrder, usdcMint: string): string {
+  return tokenLeg(order)?.mint ?? usdcMint;
 }
 
 /** Fiat minor per whole USDC, rounded down, rendered with the fiat's decimals. */
@@ -101,6 +130,7 @@ export function rampDetails(order: FiatOrder): RampDetails | null {
   const fiat = fiatLeg(order);
   const usdc = usdcLeg(order);
   if (!fiat || !usdc) return null;
+  const token = tokenLeg(order);
   const send = order.route.direction === 'send';
   const bankCode = send ? (order.instructions.payoutBankCode ?? null) : null;
   const accountNumber = send
@@ -114,6 +144,8 @@ export function rampDetails(order: FiatOrder): RampDetails | null {
     fiatAmountMinor: fiat.amountMinor,
     fiatDecimals: fiat.decimals,
     rate: rateOf(fiat, usdc),
+    tokenSymbol: token?.currency ?? 'USDC',
+    tokenMint: token?.mint ?? null,
     feeMinor: feeOf(order),
     counterpartyName: send
       ? (order.instructions.payoutAccountName ?? null)
@@ -125,9 +157,13 @@ export function rampDetails(order: FiatOrder): RampDetails | null {
   };
 }
 
-function withinTolerance(actual: bigint, expected: bigint): boolean {
+function withinTolerance(
+  actual: bigint,
+  expected: bigint,
+  toleranceBps: bigint,
+): boolean {
   const diff = actual > expected ? actual - expected : expected - actual;
-  return diff * 10_000n <= expected * FALLBACK_TOLERANCE_BPS;
+  return diff * 10_000n <= expected * toleranceBps;
 }
 
 /**
@@ -168,12 +204,15 @@ export function matchRampOrders(
     claimed.add(order.id);
   };
 
-  // Ramps only ever move USDC; any other token is never a naira leg.
-  transfers = transfers.filter((t) => t.mint === usdcMint);
+  // Ramps move USDC, or the token a deposit bought; nothing else is a naira leg.
+  const mints = new Set([usdcMint, ...live.map((o) => legMint(o, usdcMint))]);
+  transfers = transfers.filter((t) => mints.has(t.mint));
 
   for (const transfer of transfers) {
     const refunded =
-      transfer.direction === 'RECEIVE' && transfer.signature
+      transfer.direction === 'RECEIVE' &&
+      transfer.signature &&
+      transfer.mint === usdcMint
         ? byRefund.get(transfer.signature)
         : undefined;
     if (refunded) {
@@ -187,7 +226,12 @@ export function matchRampOrders(
         : transfer.signature
           ? bySignature.get(transfer.signature)
           : undefined;
-    if (order && !claimed.has(order.id)) claim(transfer, order);
+    if (
+      order &&
+      !claimed.has(order.id) &&
+      transfer.mint === legMint(order, usdcMint)
+    )
+      claim(transfer, order);
   }
 
   const waiting = live
@@ -203,15 +247,23 @@ export function matchRampOrders(
     .filter((t) => t.direction === 'RECEIVE' && !matched.has(t.id))
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   for (const order of waiting) {
-    const usdc = usdcLeg(order);
-    if (!usdc) continue;
+    const token = tokenLeg(order);
+    const expected = token ?? usdcLeg(order);
+    if (!expected) continue;
+    const mint = legMint(order, usdcMint);
+    const tolerance = token ? ESTIMATED_TOLERANCE_BPS : FALLBACK_TOLERANCE_BPS;
     const opened = Date.parse(order.createdAt);
     const hit = arrivals.find(
       (t) =>
         !matched.has(t.id) &&
+        t.mint === mint &&
         t.createdAt.getTime() >= opened &&
         t.createdAt.getTime() <= opened + FALLBACK_WINDOW_MS &&
-        withinTolerance(BigInt(t.amountRaw), BigInt(usdc.amountMinor)),
+        withinTolerance(
+          BigInt(t.amountRaw),
+          BigInt(expected.amountMinor),
+          tolerance,
+        ),
     );
     if (hit) claim(hit, order);
   }
@@ -298,7 +350,8 @@ export class RampActivityService {
   }
 
   /**
-   * Every USDC arrival a still-unreported deposit could be matched to.
+   * Every arrival a still-unreported deposit could be matched to, in USDC or
+   * the token the deposit bought.
    *
    * The fallback gives an order to the earliest fitting arrival. Deciding that
    * from one page, or from the single transfer a notice is about, would let
@@ -310,6 +363,12 @@ export class RampActivityService {
   ): Promise<RampTransferRef[]> {
     if (waiting.length === 0) return [];
     const opened = waiting.map((o) => Date.parse(o.createdAt));
+    const mints = [
+      ...new Set([
+        this.usdcMint,
+        ...waiting.map((o) => legMint(o, this.usdcMint)),
+      ]),
+    ];
     const rows = await this.db.client
       .select({
         id: transfers.id,
@@ -327,7 +386,7 @@ export class RampActivityService {
         and(
           eq(smartAccounts.userId, userId),
           eq(transfers.direction, 'RECEIVE'),
-          eq(transfers.mint, this.usdcMint),
+          inArray(transfers.mint, mints),
           gte(transfers.createdAt, new Date(Math.min(...opened))),
           lte(
             transfers.createdAt,

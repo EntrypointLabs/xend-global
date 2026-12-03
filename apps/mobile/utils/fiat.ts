@@ -14,11 +14,22 @@ export const FiatRouteSchema = z.object({
   accountKinds: z.array(z.enum(["temporary", "permanent"])),
   holdsFiat: z.boolean(),
   thirdPartyPayments: z.enum(["supported", "unsupported", "unknown"]),
+  /** The route can deliver any Swap token instead of USDC. */
+  receiveAnyToken: z.boolean().optional(),
 });
 const money = z.object({
   currency,
   amountMinor: z.string().regex(/^\d+$/),
   decimals: z.union([z.literal(2), z.literal(6)]),
+});
+/** A Swap token a deposit buys instead of USDC; `currency` is its symbol. */
+const tokenMoney = z.object({
+  currency: z.string().min(1),
+  amountMinor: z.string().regex(/^\d+$/),
+  decimals: z.number().int().min(0),
+  mint: z.string(),
+  /** The partner converts on delivery, so what arrives can differ slightly. */
+  estimated: z.literal(true),
 });
 const field = z.discriminatedUnion("type", [
   z.object({
@@ -48,7 +59,9 @@ export const FiatQuoteSchema = z.object({
   reference: z.string(),
   expiresAt: z.string().datetime(),
   debit: money,
-  credit: money,
+  credit: z.union([tokenMoney, money]),
+  /** What the order is priced in, when the credit is another token. */
+  usdcEquivalent: money.optional(),
   fees: z.array(money),
   fields: z.array(field),
   paymentStep: z.enum([
@@ -133,6 +146,7 @@ export type FiatLimits = z.infer<typeof FiatLimitsSchema>;
 export type Verification = z.infer<typeof VerificationSchema>;
 export type PayoutBank = z.infer<typeof PayoutBankSchema>;
 export type FiatMoney = z.infer<typeof money>;
+export type TokenMoney = z.infer<typeof tokenMoney>;
 export type FiatRoute = z.infer<typeof FiatRouteSchema>;
 export type FiatQuote = z.infer<typeof FiatQuoteSchema>;
 export type FiatOrder = z.infer<typeof FiatOrderSchema>;

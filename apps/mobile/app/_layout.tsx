@@ -151,6 +151,11 @@ const FULL_SCREEN_ROUTES = [
   "name/choose",
   "earn/[provider]",
   "token/[mint]",
+  "swap/fund",
+  "swap/review",
+  "swap/deposit",
+  "swap/bank",
+  "swap/payout",
 ] as const;
 
 const SLIDE_OVER = {

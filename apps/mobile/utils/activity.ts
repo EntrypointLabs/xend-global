@@ -275,11 +275,18 @@ export function mapTransferRowsToActivityEntries(
           null,
       };
     };
-    // The paid side stands for the trade: it is the row the chain always
-    // reports, and its time is when the Consumer acted.
-    const base = legs.find((leg) => leg.direction === "SEND") ?? legs[0];
+    // A sale paid straight out to a bank is that bank send, so its payout leg
+    // stands for the trade and keeps the naira order. Otherwise the paid side
+    // does: it is the row the chain always reports, and its time is when the
+    // Consumer acted.
+    const base =
+      legs.find((leg) => leg.ramp) ??
+      legs.find((leg) => leg.direction === "SEND") ??
+      legs[0];
     entries.push({
       ...mapTransferRowToActivityEntry(base, ctx),
+      // The payout went to the bank's partner, not a trading venue.
+      ...(base.ramp ? { isSwap: false } : {}),
       swap: {
         pay: side(details.pay, "SEND"),
         receive: side(details.receive, "RECEIVE"),
@@ -426,9 +433,12 @@ export function pendingSwapEntries(
 
 /** "USDC → SOL": what a swap traded, in the order the money moved. */
 export function swapPairLabel(swap: SwapSummary): string {
-  const symbol = (side: SwapSide) =>
-    describeToken(side.mint, side.symbol, side.name).symbol || "Token";
-  return `${symbol(swap.pay)} → ${symbol(swap.receive)}`;
+  return `${swapSideSymbol(swap.pay)} → ${swapSideSymbol(swap.receive)}`;
+}
+
+/** "SOL", or "Token" when nothing names the mint. */
+export function swapSideSymbol(side: SwapSide): string {
+  return describeToken(side.mint, side.symbol, side.name).symbol || "Token";
 }
 
 /** "via AlphaQ + 2 more", or null when the route was not kept. */
@@ -461,6 +471,39 @@ export function swapAmountLabel(side: SwapSide): string | null {
   const kept = fraction.slice(0, places).replace(/0+$/, "");
   const amount = kept ? `${whole}.${kept}` : whole;
   return symbol ? `${amount} ${symbol}` : amount;
+}
+
+/**
+ * The token a naira ramp moved: dollars for USDC, or "2 SOL" when a deposit
+ * bought another Swap token.
+ */
+export function rampTokenAmountLabel(entry: ActivityEntry): string {
+  const symbol = rampTokenSymbol(entry);
+  if (symbol === null)
+    return formatDollarsMinor(entry.amountRaw, entry.decimals);
+  return (
+    swapAmountLabel({
+      mint: entry.mint,
+      amountRaw: entry.amountRaw,
+      decimals: entry.decimals,
+      symbol,
+      name: entry.tokenName ?? null,
+    }) ?? symbol
+  );
+}
+
+/** The ticker a ramp's token side reads as, or null when it is USDC. */
+export function rampTokenSymbol(entry: ActivityEntry): string | null {
+  const ramp = entry.ramp;
+  if (!ramp?.tokenMint) return null;
+  return (
+    describeToken(
+      entry.mint,
+      entry.tokenSymbol ?? ramp.tokenSymbol,
+      entry.tokenName
+    ).symbol ||
+    (ramp.tokenSymbol ?? null)
+  );
 }
 
 // Newest-first, matching the backend's `createdAt desc, id desc`. ISO 8601

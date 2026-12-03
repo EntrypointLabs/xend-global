@@ -33,6 +33,7 @@ import {
   TOKEN_ACCOUNT_RENT_LAMPORTS,
   TOKEN_PROGRAM_ID,
   WRAPPED_SOL_MINT,
+  type SwapPayment,
 } from "../src/index.js";
 
 const USDC = new PublicKey("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
@@ -589,6 +590,209 @@ describe("refusing an allowance that is not a swap", () => {
         ...onAllowance({ route: route(USDC, USDT, AMOUNT, 1n) }),
       ]),
     ).toMatch(/opens a token account/);
+  });
+});
+
+describe("a swap on an allowance that pays on what it receives", () => {
+  const partner = key();
+  const payment: SwapPayment = {
+    to: partner,
+    mint: USDC,
+    tokenProgram: TOKEN_PROGRAM_ID,
+    decimals: 6,
+    amount: 68_000_000n,
+  };
+  const toPartner = (owner = partner) => {
+    const data = Buffer.alloc(10);
+    data.writeUInt8(12, 0);
+    data.writeBigUInt64LE(payment.amount, 1);
+    data.writeUInt8(6, 9);
+    return new TransactionInstruction({
+      programId: TOKEN_PROGRAM_ID,
+      keys: [
+        { pubkey: ata(USDC), isSigner: false, isWritable: true },
+        { pubkey: USDC, isSigner: false, isWritable: false },
+        { pubkey: ata(USDC, owner), isSigner: false, isWritable: true },
+        { pubkey: vault, isSigner: true, isWritable: true },
+      ],
+      data,
+    });
+  };
+  const usdtForUsdc = (overrides: RouteOverrides = {}) =>
+    route(USDT, USDC, AMOUNT, 99_900_000n, {
+      authority: primary,
+      ...overrides,
+    });
+
+  it("reads selling SOL with the payment, made after the unwrap", () => {
+    const built = onAllowance({
+      route: route(WRAPPED_SOL_MINT, USDC, 1_000_000_000n, 69_000_000n),
+      wrapInput: true,
+      refundRentTo: feePayer,
+      payment,
+    });
+    expect(built).toHaveLength(3);
+    const described = describeTransaction(
+      compile([openAta(WRAPPED_SOL_MINT), openAta(USDC, partner), ...built]),
+      context,
+    );
+    expect(described).toMatchObject({
+      kind: "swap",
+      inputMint: "SOL",
+      refundsRent: true,
+      payment: { amount: 68_000_000n },
+    });
+    if (described.kind !== "swap") throw new Error("not a swap");
+    expect(described.payment!.to.equals(partner)).toBe(true);
+    expect(described.payment!.tokenAccount.equals(ata(USDC, partner))).toBe(
+      true,
+    );
+  });
+
+  it("adds a trailing instruction for the payment when nothing else needs one", () => {
+    const built = onAllowance({
+      route: route(USDT, USDC, AMOUNT, 1n),
+      payment,
+    });
+    expect(built).toHaveLength(3);
+    const described = describeTransaction(
+      compile([openAta(USDC, partner), ...built]),
+      context,
+    );
+    expect(described).toMatchObject({
+      kind: "swap",
+      payment: { amount: 68_000_000n },
+    });
+  });
+
+  it("reads the same as the swap from inside the vault", () => {
+    const built = route(USDT, USDC, AMOUNT, 99_900_000n);
+    const inside = describeTransaction(
+      compile([
+        openAta(USDC, partner),
+        buildSwap({ addresses, policy, signers, route: built, payment }),
+      ]),
+      context,
+    );
+    const besideIt = describeTransaction(
+      compile([
+        openAta(USDC, partner),
+        ...onAllowance({ route: built, payment }),
+      ]),
+      context,
+    );
+    expect(besideIt.kind).toBe("swap");
+    expect(JSON.stringify(besideIt, stringify)).toBe(
+      JSON.stringify(inside, stringify),
+    );
+  });
+
+  it("still reads a lone token transfer from the vault as a Spend", () => {
+    const described = describeTransaction(
+      compile([asVault([toPartner()])]),
+      context,
+    );
+    expect(described.kind).toBe("spend");
+  });
+
+  it("refuses the payment ahead of the route", () => {
+    expect(
+      reasonFor([
+        openAta(USDC, partner),
+        asVault([approve(ata(USDT), primary, AMOUNT)]),
+        asVault([toPartner()]),
+        usdtForUsdc(),
+      ]),
+    ).toMatch(/travelling with something else/);
+  });
+
+  it("refuses two payments", () => {
+    expect(
+      reasonFor([
+        openAta(USDC, partner),
+        asVault([approve(ata(USDT), primary, AMOUNT)]),
+        usdtForUsdc(),
+        asVault([toPartner()]),
+        asVault([toPartner()]),
+      ]),
+    ).toMatch(/travelling with something else/);
+    reasonFor([
+      openAta(USDC, partner),
+      asVault([approve(ata(USDT), primary, AMOUNT)]),
+      usdtForUsdc(),
+      asVault([toPartner(), toPartner()]),
+    ]);
+  });
+
+  it("refuses anything after the payment", () => {
+    reasonFor([
+      openAta(USDC, partner),
+      asVault([approve(ata(USDT), primary, AMOUNT)]),
+      usdtForUsdc(),
+      asVault([
+        toPartner(),
+        SystemProgram.transfer({
+          fromPubkey: vault,
+          toPubkey: key(),
+          lamports: 1n,
+        }),
+      ]),
+    ]);
+  });
+
+  it("refuses a payment back to the vault", () => {
+    expect(
+      reasonFor([
+        asVault([approve(ata(USDT), primary, AMOUNT)]),
+        usdtForUsdc(),
+        asVault([toPartner(vault)]),
+      ]),
+    ).toMatch(/pays the vault itself/);
+  });
+
+  it("refuses a payment out of an asset the swap did not receive", () => {
+    expect(
+      reasonFor([
+        openAta(USDC, partner),
+        asVault([approve(ata(USDT), primary, AMOUNT)]),
+        route(USDT, key(), AMOUNT, 1n, { authority: primary }),
+        asVault([toPartner()]),
+      ]),
+    ).toMatch(/asset other than the one it receives/);
+  });
+
+  it("refuses a payee account opened for someone else", () => {
+    expect(
+      reasonFor([
+        openAta(USDC, key()),
+        asVault([approve(ata(USDT), primary, AMOUNT)]),
+        usdtForUsdc(),
+        asVault([toPartner()]),
+      ]),
+    ).toMatch(/does not open for its owner/);
+  });
+
+  it("refuses a payment after the wrapped SOL account is closed in a separate step", () => {
+    reasonFor([
+      openAta(WRAPPED_SOL_MINT),
+      openAta(USDC, partner),
+      asVault([
+        SystemProgram.transfer({
+          fromPubkey: vault,
+          toPubkey: wrappedSol,
+          lamports: AMOUNT,
+        }),
+        new TransactionInstruction({
+          programId: TOKEN_PROGRAM_ID,
+          keys: [{ pubkey: wrappedSol, isSigner: false, isWritable: true }],
+          data: Buffer.from([17]),
+        }),
+        approve(wrappedSol, primary, AMOUNT),
+      ]),
+      route(WRAPPED_SOL_MINT, USDC, AMOUNT, 1n, { authority: primary }),
+      asVault([closeWrapped()]),
+      asVault([toPartner()]),
+    ]);
   });
 });
 

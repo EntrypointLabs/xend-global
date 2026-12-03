@@ -11,9 +11,15 @@ import type {
   FiatSimulationRequestBody,
 } from './dtos';
 import type { FiatOrder, FiatQuote, StoredFiatOrder } from './fiat.types';
-import type { FiatDirection, FiatStatus } from './fiat-provider.interface';
+import type {
+  FiatDirection,
+  FiatReceiveToken,
+  FiatRoute,
+  FiatStatus,
+} from './fiat-provider.interface';
 import { FiatError } from './fiat.errors';
 import { nextFiatStatus, providerFiatStatus } from './fiat-state';
+import { FiatReceiveTokens, SOLANA_USDC_MINT } from './receive-tokens';
 import { FiatVerificationService } from './verification/verification.service';
 import {
   DEFAULT_UNVERIFIED_LIMIT_NAIRA,
@@ -49,7 +55,37 @@ export class FiatService {
     @Inject(FIAT_STORE) private readonly store: FiatStore,
     @Optional() private readonly verification?: FiatVerificationService,
     @Optional() private readonly config?: ConfigService,
+    @Optional() private readonly receiveTokens?: FiatReceiveTokens,
   ) {}
+
+  /** Null means the route's own destination currency, USDC for a deposit. */
+  private async receiveToken(
+    route: FiatRoute,
+    mint: string | undefined,
+    side: 'debit' | 'credit',
+  ): Promise<FiatReceiveToken | null> {
+    if (mint === undefined) return null;
+    if (mint === SOLANA_USDC_MINT && route.destinationCurrency === 'USDC')
+      return null;
+    if (!route.receiveAnyToken || route.direction !== 'receive')
+      throw new FiatError(
+        'RECEIVE_TOKEN_UNSUPPORTED',
+        'This route only delivers USDC.',
+      );
+    // What arrives is only an estimate, so it cannot be the amount fixed.
+    if (side === 'credit')
+      throw new FiatError(
+        'UNSUPPORTED_QUOTE',
+        'Enter the naira amount you will send.',
+      );
+    if (!this.receiveTokens)
+      throw new FiatError(
+        'RECEIVE_TOKEN_UNAVAILABLE',
+        "We can't check this token right now. Try again.",
+        503,
+      );
+    return this.receiveTokens.resolve(mint);
+  }
 
   private nairaLimitMinor(key: string, fallback: number): bigint {
     const naira = Number(this.config?.get(key) ?? fallback);
@@ -126,9 +162,11 @@ export class FiatService {
     if (!route.quoteAvailable)
       throw new FiatError('ROUTE_UNAVAILABLE', 'Quotes are unavailable.', 503);
     const side = input.side ?? 'debit';
-    const quote = await this.registry
-      .provider(route.provider)
-      .quote(route, input.amountMinor, side);
+    const receive = await this.receiveToken(route, input.receiveMint, side);
+    const provider = this.registry.provider(route.provider);
+    const quote = receive
+      ? await provider.quote(route, input.amountMinor, side, receive)
+      : await provider.quote(route, input.amountMinor, side);
     const validMoney = (money: {
       currency: string;
       amountMinor: string;
@@ -138,9 +176,21 @@ export class FiatService {
       ['NGN', 'USDC'].includes(money.currency) &&
       money.decimals === (money.currency === 'NGN' ? 2 : 6) &&
       /^\d{1,30}$/.test(money.amountMinor);
+    const validCredit = receive
+      ? 'mint' in quote.credit &&
+        quote.credit.mint === receive.mint &&
+        quote.credit.currency === receive.symbol &&
+        quote.credit.decimals === receive.decimals &&
+        quote.credit.estimated === true &&
+        /^\d{1,40}$/.test(quote.credit.amountMinor) &&
+        !!quote.usdcEquivalent &&
+        quote.usdcEquivalent.currency === 'USDC' &&
+        validMoney(quote.usdcEquivalent) &&
+        /^[1-9]\d*$/.test(quote.usdcEquivalent.amountMinor)
+      : validMoney(quote.credit);
     if (
       !validMoney(quote.debit) ||
-      !validMoney(quote.credit) ||
+      !validCredit ||
       !Array.isArray(quote.fees) ||
       !quote.fees.every(validMoney)
     ) {
@@ -154,7 +204,8 @@ export class FiatService {
       !Number.isFinite(Date.parse(quote.expiresAt)) ||
       Date.parse(quote.expiresAt) <= Date.now() ||
       quote.debit.currency !== route.sourceCurrency ||
-      quote.credit.currency !== route.destinationCurrency ||
+      quote.credit.currency !==
+        (receive?.symbol ?? route.destinationCurrency) ||
       (side === 'debit'
         ? quote.debit.amountMinor !== input.amountMinor
         : quote.credit.amountMinor !== input.amountMinor) ||
@@ -203,6 +254,39 @@ export class FiatService {
     const row = await this.store.order(userId, id);
     if (!row) throw new FiatError('ORDER_NOT_FOUND', 'Order not found.', 404);
     return this.refreshStale(userId, row.order);
+  }
+  /**
+   * Gives up a bank send the app opened only to learn the partner's fee and
+   * then replaced, so the unpaid order stops counting against the 24-hour
+   * limit. Only an order still waiting for its deposit can be released; if
+   * one is paid anyway, the provider's report moves it forward as usual.
+   */
+  async release(userId: string, id: string) {
+    const row = await this.store.order(userId, id);
+    if (!row) throw new FiatError('ORDER_NOT_FOUND', 'Order not found.', 404);
+    if (
+      row.order.route.direction !== 'send' ||
+      row.order.status !== 'awaiting_payment'
+    )
+      throw new FiatError(
+        'ORDER_CONFLICT',
+        'Only an unpaid bank transfer can be released.',
+        409,
+      );
+    return this.store.event(
+      userId,
+      id,
+      'system:released',
+      hash('released'),
+      (current) =>
+        current.status !== 'awaiting_payment'
+          ? current
+          : {
+              ...current,
+              status: 'expired',
+              updatedAt: new Date().toISOString(),
+            },
+    );
   }
   private async refreshStale(userId: string, order: FiatOrder) {
     const local = await this.expireOrFlag(userId, order);

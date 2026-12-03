@@ -123,6 +123,12 @@ export class FiatController {
   ) {
     return this.fiat.create(req.user.userId, input);
   }
+  @Post('orders/:id/release') release(
+    @Req() req: ConsumerRequest,
+    @Param('id') id: string,
+  ) {
+    return this.fiat.release(req.user.userId, id);
+  }
   @Post('orders/:id/simulate') simulate(
     @Req() req: ConsumerRequest,
     @Param('id') id: string,

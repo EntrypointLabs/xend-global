@@ -121,6 +121,67 @@ describe('matchRampOrders', () => {
     expect(match?.counterpartyName).toBeNull();
   });
 
+  describe('a deposit that bought another token', () => {
+    const USDT = 'UsdtMint1111';
+    const usdtDeposit = (overrides: Partial<FiatOrder> = {}) =>
+      deposit({
+        quote: {
+          debit: { currency: 'NGN', amountMinor: '1000000', decimals: 2 },
+          credit: {
+            currency: 'USDT',
+            amountMinor: '6900000',
+            decimals: 6,
+            mint: USDT,
+            estimated: true,
+          },
+          usdcEquivalent: {
+            currency: 'USDC',
+            amountMinor: '6904024',
+            decimals: 6,
+          },
+          fees: [],
+        } as unknown as FiatOrder['quote'],
+        ...overrides,
+      });
+
+    it('names the token, with the naira rate from the USDC it was priced at', () => {
+      const match = run(
+        [transfer({ mint: USDT, signature: 'pajSig', amountRaw: '6880000' })],
+        [usdtDeposit({ settlementSignature: 'pajSig' })],
+      ).get('t1');
+      expect(match).toMatchObject({
+        tokenSymbol: 'USDT',
+        tokenMint: USDT,
+        fiatAmountMinor: '1000000',
+        rate: '1448.43',
+      });
+    });
+
+    it('takes an arrival short of the estimate by the token account rent', () => {
+      const match = run(
+        [transfer({ mint: USDT, signature: 'unseen', amountRaw: '6500000' })],
+        [usdtDeposit({ status: 'processing' })],
+      );
+      expect(match.get('t1')?.tokenSymbol).toBe('USDT');
+    });
+
+    it('never takes a USDC arrival for it', () => {
+      const match = run(
+        [transfer({ signature: 'pajSig' }), transfer({ id: 't2' })],
+        [usdtDeposit({ settlementSignature: 'pajSig', status: 'processing' })],
+      );
+      expect(match.size).toBe(0);
+    });
+
+    it('still names a USDC deposit as USDC', () => {
+      const match = run(
+        [transfer({ signature: 'pajSig' })],
+        [deposit({ settlementSignature: 'pajSig' })],
+      ).get('t1');
+      expect(match).toMatchObject({ tokenSymbol: 'USDC', tokenMint: null });
+    });
+  });
+
   it('names a deposit that arrives before its signature is reported', () => {
     const match = run(
       [transfer({ signature: 'unseen' })],

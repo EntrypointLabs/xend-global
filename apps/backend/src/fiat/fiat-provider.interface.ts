@@ -24,6 +24,11 @@ export interface FiatRoute {
   accountKinds: ('temporary' | 'permanent')[];
   holdsFiat: boolean;
   thirdPartyPayments: 'supported' | 'unsupported' | 'unknown';
+  /**
+   * The provider can deliver any token from the Swap list instead of USDC,
+   * converting the USDC itself, so what arrives is only estimated up front.
+   */
+  receiveAnyToken?: boolean;
 }
 export interface FiatField {
   key: string;
@@ -37,11 +42,28 @@ export interface FiatMoney {
   amountMinor: string;
   decimals: 2 | 6;
 }
+/** A Swap token the Consumer chose to receive instead of USDC. */
+export interface FiatReceiveToken {
+  mint: string;
+  symbol: string;
+  decimals: number;
+}
+/** What a deposit delivers when it is not USDC: `currency` is the token's symbol. */
+export interface TokenMoney {
+  currency: string;
+  amountMinor: string;
+  decimals: number;
+  mint: string;
+  /** The provider converts at delivery, so the amount can differ slightly. */
+  estimated: true;
+}
 export interface ProviderFiatQuote {
   reference: string;
   expiresAt: string;
   debit: FiatMoney;
-  credit: FiatMoney;
+  credit: FiatMoney | TokenMoney;
+  /** The USDC the order is priced in, when the credit is another token. */
+  usdcEquivalent?: FiatMoney;
   fees: FiatMoney[];
   fields: FiatField[];
   /** account_transfer: the Consumer's Account sends USDC to the order's deposit address. */
@@ -99,6 +121,8 @@ export interface FiatProvider {
     route: FiatRoute,
     amountMinor: string,
     side?: FiatQuoteSide,
+    /** Only passed to routes with `receiveAnyToken`, already checked against the Swap list. */
+    receive?: FiatReceiveToken,
   ): Promise<ProviderFiatQuote>;
   createOrder(input: {
     idempotencyKey: string;

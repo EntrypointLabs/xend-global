@@ -9,7 +9,11 @@ import { RampMark } from "@/components/ui/atoms/RampMark";
 import { usePalette, type ThemedPalette } from "@/hooks/usePalette";
 import { cn } from "@/utils/cn";
 import { truncateAddress } from "@/utils/helper";
-import { activityDetailTimestamp, type ActivityEntry } from "@/utils/activity";
+import {
+  activityDetailTimestamp,
+  rampTokenAmountLabel,
+  type ActivityEntry,
+} from "@/utils/activity";
 import {
   formatDollarsMinor,
   formatNaira,
@@ -152,7 +156,7 @@ export function RampTransactionDetail({
   const outcome = isRefund ? "refunded" : rampOutcome(ramp, item.status);
   const status = outcome ? OUTCOME_META[outcome] : transferStatus;
   const naira = formatNaira(ramp.fiatAmountMinor, ramp.fiatDecimals);
-  const dollars = formatDollarsMinor(item.amountRaw, item.decimals);
+  const dollars = rampTokenAmountLabel(item);
   const date = format(new Date(activityDetailTimestamp(item)), "MMM d, h:mma");
   const bank = [
     ramp.bankName,

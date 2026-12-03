@@ -12,6 +12,7 @@ export {
   describeTransaction,
   fetchStagedSettingsChange,
   type DescribeContext,
+  type DescribedSwapPayment,
   type DescribedSpendRoute,
   type PolicyTerms,
   type SettingsChangeAction,
@@ -88,10 +89,13 @@ export {
   minimumAmountOut,
   readJupiterRouteTerms,
   ROUTE_TERMS_UNREADABLE,
+  swapPaymentAccount,
   TOKEN_ACCOUNT_RENT_LAMPORTS,
   VENUE_TAKES_VAULT_SIGNATURE,
+  type BuildSwapOnAllowanceParams,
   type BuildSwapParams,
   type JupiterRouteTerms,
+  type SwapPayment,
 } from "./swap.js";
 
 export {

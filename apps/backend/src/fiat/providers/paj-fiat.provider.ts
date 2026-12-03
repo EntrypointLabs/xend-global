@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   PajClient,
@@ -8,6 +8,7 @@ import {
 import type {
   FiatProvider,
   FiatQuoteSide,
+  FiatReceiveToken,
   FiatRoute,
   FiatStatus,
   ProviderFiatOrder,
@@ -15,6 +16,7 @@ import type {
   ProviderFiatQuote,
 } from '../fiat-provider.interface';
 import { FiatError } from '../fiat.errors';
+import { FiatReceiveTokens } from '../receive-tokens';
 import {
   decimalToMinorFloor,
   fiatToUsdc,
@@ -47,7 +49,9 @@ const REFERENCE_ID = /^[A-Za-z0-9\-_.:]{1,128}$/;
 
 /**
  * Both naira ramps. Receive: naira in through a bank account PAJ opens for one
- * order, and PAJ delivers the USDC straight to the Consumer's vault. Send: the
+ * order, and PAJ delivers the USDC straight to the Consumer's vault; given
+ * another mint, PAJ swaps the USDC into it on delivery and takes the token
+ * account's rent out of what it sends if the vault has none yet. Send: the
  * Account pays USDC to the order's deposit address with the ordinary signed
  * transfer, and PAJ pays naira into any Nigerian bank account. Prydd never
  * holds either leg.
@@ -60,6 +64,7 @@ export class PajFiatProvider implements FiatProvider {
   constructor(
     private readonly paj: PajClient,
     private readonly config: ConfigService,
+    @Optional() private readonly tokens?: FiatReceiveTokens,
   ) {}
 
   private configured(): boolean {
@@ -100,6 +105,7 @@ export class PajFiatProvider implements FiatProvider {
         accountKinds: ['temporary'],
         holdsFiat: false,
         thirdPartyPayments: 'unknown',
+        receiveAnyToken: true,
       },
       {
         id: SEND_ROUTE_ID,
@@ -122,6 +128,7 @@ export class PajFiatProvider implements FiatProvider {
     route: FiatRoute,
     amountMinor: string,
     side: FiatQuoteSide = 'debit',
+    receive?: FiatReceiveToken,
   ): Promise<ProviderFiatQuote> {
     if (route.id === SEND_ROUTE_ID) return this.payoutQuote(amountMinor, side);
     if (route.id !== ROUTE_ID || side !== 'debit') {
@@ -147,14 +154,40 @@ export class PajFiatProvider implements FiatProvider {
     if (credit <= 0n) {
       throw new FiatError('INVALID_AMOUNT', 'Amount is too small.');
     }
+    const usdc = {
+      currency: 'USDC',
+      amountMinor: credit.toString(),
+      decimals: 6,
+    } as const;
     return {
       reference: `paj-rate-${rates.onRampRate.createdAt}`,
       expiresAt: new Date(Date.now() + QUOTE_TTL_MS).toISOString(),
       debit: { currency: 'NGN', amountMinor, decimals: 2 },
-      credit: { currency: 'USDC', amountMinor: credit.toString(), decimals: 6 },
+      ...(receive
+        ? {
+            credit: await this.estimate(credit, receive),
+            usdcEquivalent: usdc,
+          }
+        : { credit: usdc }),
       fees: [],
       fields: [],
       paymentStep: 'manual_transfer',
+    };
+  }
+
+  private async estimate(usdcMinor: bigint, token: FiatReceiveToken) {
+    if (!this.tokens) {
+      throw new FiatError(
+        'NO_PRICE',
+        `We can't price ${token.symbol} right now. Try another token.`,
+      );
+    }
+    return {
+      currency: token.symbol,
+      amountMinor: (await this.tokens.estimate(usdcMinor, token)).toString(),
+      decimals: token.decimals,
+      mint: token.mint,
+      estimated: true as const,
     };
   }
 
@@ -170,12 +203,15 @@ export class PajFiatProvider implements FiatProvider {
       );
     }
     const naira = Number(BigInt(input.quote.debit.amountMinor) / 100n);
+    const { credit } = input.quote;
+    const mint = 'mint' in credit ? credit.mint : undefined;
     const placed = await this.call(() =>
       this.paj.createOnramp({
         fiatAmount: naira,
         recipient: input.destinationAddress,
         webhookURL: input.webhookUrl,
         externalUserId: input.externalUserId,
+        ...(mint ? { mint } : {}),
       }),
     );
     const accountNumber = placed.accountNumber?.trim() ?? '';

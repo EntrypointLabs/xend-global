@@ -7,11 +7,15 @@ export const SwapQuoteRequestSchema = z.object({
   inputMint: mint,
   outputMint: mint,
   amountRaw: z.string().regex(/^[1-9]\d{0,19}$/),
+  /** Price a route with room left for paying out its proceeds. */
+  payout: z.boolean().optional(),
 });
 export type SwapQuoteRequest = z.infer<typeof SwapQuoteRequestSchema>;
 
 export const SwapPrepareRequestSchema = z.object({
   quoteId: z.string().uuid(),
+  /** A payout order of the Consumer's that the proceeds go straight to. */
+  payFiatOrderId: z.string().min(1).max(64).optional(),
 });
 export type SwapPrepareRequest = z.infer<typeof SwapPrepareRequestSchema>;
 
