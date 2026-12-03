@@ -18,6 +18,7 @@ import {
   type FiatLimits,
 } from "@/utils/fiat";
 import { cn } from "@/utils/cn";
+import { analytics } from "@/utils/analytics";
 
 const DISPLAY = { fontFamily: "Montserrat_900Black" } as const;
 
@@ -83,7 +84,13 @@ export default function NairaLimitsScreen() {
               ? `Raise your limits to ${naira(limits.data.verifiedLimitMinor)}`
               : "Verify to raise your limits"
         }
-        onPress={() => router.push("/verify-identity")}
+        onPress={() => {
+          analytics.track("feature_opened", {
+            feature: "verify_identity",
+            source: "naira_limits",
+          });
+          router.push("/verify-identity");
+        }}
       />
     ) : null;
 

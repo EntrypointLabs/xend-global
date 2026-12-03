@@ -348,14 +348,19 @@ export class SettlementConfirmationService implements OnModuleInit {
       return;
     }
 
-    await this.finalizeIntentSucceeded(intentId, payment.id, {
-      status: 'complete',
-      ngnSettledMinor:
-        intent.displayCurrency === 'NGN'
-          ? intent.displayAmountMinor
-          : undefined,
-      providerTxRef: signature,
-    });
+    await this.finalizeIntentSucceeded(
+      intentId,
+      payment.id,
+      {
+        status: 'complete',
+        ngnSettledMinor:
+          intent.displayCurrency === 'NGN'
+            ? intent.displayAmountMinor
+            : undefined,
+        providerTxRef: signature,
+      },
+      true,
+    );
   }
 
   /** Never throws: it runs detached, and the Payment has already settled. */
@@ -668,6 +673,7 @@ export class SettlementConfirmationService implements OnModuleInit {
     intentId: string,
     paymentId: string,
     completion: SettlementCompletion,
+    simulated = false,
   ): Promise<void> {
     const [payment] = await this.db.client
       .select()
@@ -696,6 +702,7 @@ export class SettlementConfirmationService implements OnModuleInit {
         signature: payment.txSignature,
         ngnSettledMinor: completion.ngnSettledMinor,
         providerTxRef: completion.providerTxRef,
+        ...(simulated ? { simulated: true } : {}),
       },
       correlationId: intentId,
     });

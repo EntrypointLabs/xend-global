@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@privy-io/react-auth": "^3.34.0",
+    "@prydd/analytics": "*",
     "@prydd/checkout-protocol": "*",
     "@prydd/smart-account": "*",
     "@solana-program/memo": "^0.9.0",
@@ -22,6 +23,7 @@
     "@solana/web3.js": "^1.98.2",
     "@vercel/functions": "^2.2.13",
     "buffer": "^6.0.3",
+    "posthog-js": "^1.455.4",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "zod": "^3.25.76"

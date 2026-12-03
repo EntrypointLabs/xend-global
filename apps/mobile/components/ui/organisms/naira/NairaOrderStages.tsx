@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import { View } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -12,6 +12,7 @@ import { Illustration } from "@/components/ui/feature/Illustration";
 import { Pop, Rise } from "@/components/ui/motion";
 import { useNow } from "@/hooks/useNow";
 import { usePalette } from "@/hooks/usePalette";
+import { bucketAmount, trackFlow } from "@/utils/analytics";
 import { apiClient } from "@/utils/apiClient";
 import { copyToClipboard } from "@/utils/clipboard";
 import { cn } from "@/utils/cn";
@@ -20,6 +21,7 @@ import type { FiatOrder } from "@/utils/fiat";
 import { formatRawAmountShort } from "@/utils/swap";
 
 const DISPLAY = { fontFamily: "Montserrat_900Black" } as const;
+const DEPOSIT_ENDED = new Set(["completed", "failed", "returned", "expired"]);
 
 function groupAccountNumber(digits: string) {
   return digits.length === 10
@@ -38,6 +40,35 @@ export function receivedLabel(order: FiatOrder): string {
   if (credit.currency === "USDC" && !("mint" in credit))
     return usdcAsDollars(credit.amountMinor, "down");
   return `${formatRawAmountShort(credit.amountMinor, credit.decimals)} ${credit.currency}`;
+}
+
+/**
+ * Reports a deposit's outcome once, from the screen that stays mounted while
+ * it goes from paying to watching. Only an outcome seen happening here counts,
+ * so reopening a finished deposit does not report it twice.
+ */
+function useDepositOutcome(order: FiatOrder | undefined) {
+  const firstStatus = useRef<string | null>(null);
+  const reported = useRef(false);
+  const status = order?.status;
+  const provider = order?.route.provider;
+  const toToken = order?.quote.credit.currency;
+  const debitMinor = order?.quote.debit.amountMinor;
+  useEffect(() => {
+    if (!status) return;
+    if (firstStatus.current === null) firstStatus.current = status;
+    if (reported.current || DEPOSIT_ENDED.has(firstStatus.current)) return;
+    if (!DEPOSIT_ENDED.has(status)) return;
+    reported.current = true;
+    const flow = trackFlow("naira_deposit", {
+      rail: "bank",
+      provider,
+      to_token: toToken,
+      amount_bucket: bucketAmount(Number(debitMinor) / 100, "NGN"),
+    });
+    if (status === "completed") flow.succeeded();
+    else flow.failed(status);
+  }, [status, provider, toToken, debitMinor]);
 }
 
 /**
@@ -66,6 +97,7 @@ export function NairaOrderStage({
         : 4000,
   });
   const order = query.data;
+  useDepositOutcome(order);
   const close = () =>
     router.canGoBack() ? router.back() : router.replace("/(tabs)");
 
