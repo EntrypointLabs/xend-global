@@ -276,23 +276,34 @@ export function mapTransferRowsToActivityEntries(
       };
     };
     // A sale paid straight out to a bank is that bank send, so its payout leg
-    // stands for the trade and keeps the naira order. Otherwise the paid side
-    // does: it is the row the chain always reports, and its time is when the
-    // Consumer acted.
+    // stands for the trade and keeps the naira order, the USDC deposit leg
+    // first. Otherwise the paid side does: it is the row the chain always
+    // reports, and its time is when the Consumer acted.
     const base =
+      legs.find((leg) => leg.ramp && leg.mint === getUsdcMint()) ??
       legs.find((leg) => leg.ramp) ??
       legs.find((leg) => leg.direction === "SEND") ??
       legs[0];
-    entries.push({
+    const swap: SwapSummary = {
+      pay: side(details.pay, "SEND"),
+      receive: side(details.receive, "RECEIVE"),
+      venues: [...new Set(details.venues)],
+    };
+    const entry: ActivityEntry = {
       ...mapTransferRowToActivityEntry(base, ctx),
       // The payout went to the bank's partner, not a trading venue.
       ...(base.ramp ? { isSwap: false } : {}),
-      swap: {
-        pay: side(details.pay, "SEND"),
-        receive: side(details.receive, "RECEIVE"),
-        venues: [...new Set(details.venues)],
-      },
-    });
+      swap,
+    };
+    if (base.ramp && base.mint !== getUsdcMint()) {
+      // The payout is known before its USDC deposit leg is indexed; until
+      // then the quoted USDC out stands in for it.
+      entry.mint = swap.receive.mint;
+      entry.amountRaw = swap.receive.amountRaw;
+      entry.decimals = swap.receive.decimals ?? USDC_DECIMALS;
+      entry.direction = "send";
+    }
+    entries.push(entry);
   }
 
   for (const legs of earns.values()) entries.push(earnEntry(legs, ctx));
@@ -373,6 +384,11 @@ export function earnReceiptLabel(earn: EarnMovement): string {
 export interface PendingSwap {
   /** The Account that sent it; another signed in on this phone never sees it. */
   account: string;
+  /**
+   * Set when the swap paid a bank payout. Activity waits for the feed, which
+   * shows it as the bank send it is rather than a swap into USDC.
+   */
+  payout?: true;
   signature: string;
   createdAt: string;
   pay: Omit<SwapSide, "decimals"> & { decimals: number };
@@ -399,7 +415,10 @@ export function pendingSwapEntries(
   const reported = new Set(rows.map((row) => row.signature));
   return pending
     .filter(
-      (swap) => swap.account === selfAddress && !reported.has(swap.signature)
+      (swap) =>
+        swap.account === selfAddress &&
+        !swap.payout &&
+        !reported.has(swap.signature)
     )
     .map((swap) => ({
       id: `swap:${swap.signature}`,
@@ -429,6 +448,16 @@ export function pendingSwapEntries(
         receiving: !swap.receivedRaw,
       },
     }));
+}
+
+/**
+ * The token a bank send was paid for with, when it was not USDC: a sale of
+ * SOL to a bank is one swap and one payout in the same transaction.
+ */
+export function rampSoldSide(entry: ActivityEntry): SwapSide | null {
+  const pay = entry.swap?.pay;
+  if (!entry.ramp || entry.ramp.direction !== "send" || !pay) return null;
+  return pay.mint === getUsdcMint() ? null : pay;
 }
 
 /** "USDC → SOL": what a swap traded, in the order the money moved. */
@@ -563,7 +592,8 @@ export function statusLabel(entry: ActivityEntry): string {
       return entry.earn.action === "deposit" ? "Depositing…" : "Withdrawing…";
     return earnActionLabel(entry.earn);
   }
-  if (entry.isSwap) {
+  // A sale to a bank is a swap on chain, but what happened was a bank send.
+  if (entry.isSwap && !entry.ramp) {
     if (entry.status === "pending") return "Swapping…";
     if (entry.status === "failed") return "Failed";
     return "Swapped";

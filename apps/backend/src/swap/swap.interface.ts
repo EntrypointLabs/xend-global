@@ -20,6 +20,8 @@ export interface SwapRecord {
   venues: string[];
   inputDecimals: number;
   outputDecimals: number;
+  /** The Consumer's bank payout order the swap's proceeds went to, if any. */
+  payoutOrderId?: string | null;
 }
 
 export interface SwapRecords {

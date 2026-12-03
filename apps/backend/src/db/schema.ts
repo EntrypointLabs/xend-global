@@ -828,6 +828,12 @@ export const swaps = pgTable('swaps', {
   /** Each mint's decimals, so the trade can be shown without looking them up. */
   inputDecimals: integer('input_decimals'),
   outputDecimals: integer('output_decimals'),
+  /**
+   * The bank payout order this swap paid, when it sold a token to a bank.
+   * Lets Activity show the sale as a bank send before the chain indexer has
+   * reported the leg to the payout's deposit address.
+   */
+  payoutOrderId: text('payout_order_id'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 

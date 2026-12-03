@@ -348,6 +348,8 @@ function makeService(opts: {
   >;
   /** Dollar prices by mint. Unpriced unless a test says otherwise. */
   prices?: Record<string, { usdPrice: number; decimals: number }>;
+  /** Ramp details of bank payout orders, by order id. */
+  payouts?: Record<string, unknown>;
 }) {
   const account = opts.account ?? makeAccount();
   const store: FakeStore = opts.store ?? {
@@ -397,6 +399,14 @@ function makeService(opts: {
     reconciler as unknown as ReconcilerService,
     {
       forUser: () => Promise.resolve(new Map()),
+      forOrders: (_userId: string, ids: string[]) =>
+        Promise.resolve(
+          new Map(
+            ids.flatMap((id) =>
+              opts.payouts?.[id] ? [[id, opts.payouts[id]]] : [],
+            ),
+          ),
+        ),
     } as unknown as RampActivityService,
     {
       getUsdPrices: () =>
@@ -1480,6 +1490,57 @@ describe('TransferService.list', () => {
       venues: ['AlphaQ', 'SolFi V2'],
     });
     expect(out.transfers[1].swapDetails).toBeUndefined();
+  });
+
+  it('shows every leg of a sale to a bank as its payout before the deposit leg is indexed', async () => {
+    const account = makeAccount();
+    const payout = { orderId: 'order_1', direction: 'send', bankName: 'Kuda' };
+    const { service } = makeService({
+      solana: makeSolana({}),
+      account,
+      payouts: { order_1: payout },
+      store: {
+        smartAccounts: [account],
+        transfers: [
+          {
+            id: 't_sol',
+            smartAccountId: account.id,
+            intentId: null,
+            signature: 'sig_sale',
+            legIndex: 0,
+            direction: 'SEND',
+            mint: WRAPPED_SOL,
+            amountRaw: '100000000',
+            fromAddress: account.walletAddress,
+            toAddress: Keypair.generate().publicKey.toBase58(),
+            status: 'CONFIRMED',
+            slot: null,
+            createdAt: new Date('2026-02-02'),
+            submittedAt: null,
+            confirmedAt: null,
+            failureReason: null,
+            kind: 'transfer',
+          } as unknown as TransfersRow,
+        ],
+        swaps: [
+          {
+            signature: 'sig_sale',
+            inputMint: WRAPPED_SOL,
+            outputMint: usdcMint,
+            amountInRaw: '100000000',
+            amountOutRaw: '6862917',
+            venues: ['Quantum'],
+            inputDecimals: 9,
+            outputDecimals: 6,
+            payoutOrderId: 'order_1',
+          },
+        ],
+      },
+    });
+
+    const out = await service.list('u_test');
+    expect(out.transfers[0].ramp).toEqual(payout);
+    expect(out.transfers[0].swap).toBe(true);
   });
 
   it('sends no venues or decimals for a swap recorded before they were kept', async () => {

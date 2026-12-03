@@ -12,6 +12,8 @@ import { truncateAddress } from "@/utils/helper";
 import {
   activityDetailTimestamp,
   rampTokenAmountLabel,
+  rampSoldSide,
+  swapAmountLabel,
   type ActivityEntry,
 } from "@/utils/activity";
 import {
@@ -157,6 +159,8 @@ export function RampTransactionDetail({
   const status = outcome ? OUTCOME_META[outcome] : transferStatus;
   const naira = formatNaira(ramp.fiatAmountMinor, ramp.fiatDecimals);
   const dollars = rampTokenAmountLabel(item);
+  const sold = rampSoldSide(item);
+  const soldAmount = sold ? swapAmountLabel(sold) : null;
   const date = format(new Date(activityDetailTimestamp(item)), "MMM d, h:mma");
   const bank = [
     ramp.bankName,
@@ -187,7 +191,7 @@ export function RampTransactionDetail({
               weight="500"
               className="mt-0.5 text-sm text-foreground/40"
             >
-              {isRefund ? date : `${dollars} · ${date}`}
+              {isRefund ? date : `${soldAmount ?? dollars} · ${date}`}
             </Typography>
           </View>
         </View>
@@ -238,7 +242,20 @@ export function RampTransactionDetail({
             <Row label={isSend ? "They get" : "You paid"}>
               <Value>{naira}</Value>
             </Row>
-            <Row label={isSend ? "From your Account" : "Into your Account"}>
+            {soldAmount ? (
+              <Row label="You sold">
+                <Value>{soldAmount}</Value>
+              </Row>
+            ) : null}
+            <Row
+              label={
+                soldAmount
+                  ? "Converted to"
+                  : isSend
+                    ? "From your Account"
+                    : "Into your Account"
+              }
+            >
               <Value>{dollars}</Value>
             </Row>
             {ramp.rate && (

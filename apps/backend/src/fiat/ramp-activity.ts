@@ -435,6 +435,31 @@ export class RampActivityService {
     }
   }
 
+  /** The ramp details of these orders of the Consumer's, by order id. */
+  async forOrders(
+    userId: string,
+    orderIds: string[],
+  ): Promise<Map<string, RampDetails>> {
+    const result = new Map<string, RampDetails>();
+    if (orderIds.length === 0) return result;
+    try {
+      const rows = await this.db.client
+        .select({ payload: fiatOrders.payload })
+        .from(fiatOrders)
+        .where(
+          and(eq(fiatOrders.userId, userId), inArray(fiatOrders.id, orderIds)),
+        );
+      for (const { payload } of rows) {
+        if (payload.simulation) continue;
+        const details = rampDetails(payload);
+        if (details) result.set(payload.id, details);
+      }
+    } catch (err) {
+      this.logger.warn('ramp.order_lookup_failed', err);
+    }
+    return result;
+  }
+
   async forSmartAccount(
     smartAccountId: string,
     transfer: RampTransferRef,

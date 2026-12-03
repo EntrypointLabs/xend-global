@@ -1031,6 +1031,23 @@ export class TransferService {
       return earn ? { earn } : {};
     };
     const ramps = await this.ramps.forUser(userId, page);
+    // A sale to a bank is one transaction: the swap and the payout deposit.
+    // Every leg carries the payout, so the sale shows as the bank send even
+    // before the chain indexer reports the deposit leg.
+    const payouts = await this.ramps.forOrders(
+      userId,
+      [...swapped.values()].flatMap((s) =>
+        s.payoutOrderId ? [s.payoutOrderId] : [],
+      ),
+    );
+    const rampFor = (row: (typeof page)[number]) => {
+      const own = ramps.get(row.id);
+      if (own) return own;
+      const payoutOrderId = row.signature
+        ? swapped.get(row.signature)?.payoutOrderId
+        : null;
+      return (payoutOrderId && payouts.get(payoutOrderId)) || null;
+    };
 
     const nextCursor = hasMore
       ? Buffer.from(
@@ -1083,7 +1100,7 @@ export class TransferService {
           tokenName: metadata.get(r.mint)?.name ?? null,
           tokenSymbol: metadata.get(r.mint)?.symbol ?? null,
           tokenIconUrl: metadata.get(r.mint)?.iconUrl ?? null,
-          ramp: ramps.get(r.id) ?? null,
+          ramp: rampFor(r),
           createdAt: r.createdAt.toISOString(),
           confirmedAt: r.confirmedAt ? r.confirmedAt.toISOString() : null,
         }),
