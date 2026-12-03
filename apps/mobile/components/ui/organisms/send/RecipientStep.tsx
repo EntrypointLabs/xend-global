@@ -20,12 +20,8 @@ import {
 } from "@gorhom/bottom-sheet";
 import { truncateAddress } from "@/utils/helper";
 import { TextInput } from "react-native-gesture-handler";
-import {
-  NameLookupError,
-  isPublicKey,
-  isSnsName,
-  resolveSnsName,
-} from "@/utils/solana";
+import { NameLookupError, isPublicKey, isRecipientName } from "@/utils/solana";
+import { resolveSendName } from "@/utils/pryddNames";
 import { cn } from "@/utils/cn";
 import { useQuery } from "@tanstack/react-query";
 import { useDebounce } from "@/hooks/useDebounce";
@@ -41,6 +37,8 @@ interface RecipientStepProps {
   onScanPress: () => void;
   recipient: string;
   setRecipient: (recipient: string) => void;
+  /** Off when Send opens on the amount step, where a keyboard would cover the pad. */
+  autoFocus?: boolean;
 }
 
 export default memo(function RecipientStep({
@@ -48,6 +46,7 @@ export default memo(function RecipientStep({
   onScanPress,
   recipient,
   setRecipient,
+  autoFocus = true,
 }: RecipientStepProps) {
   const palette = usePalette();
   const inputRef = useRef<TextInput | null>(null);
@@ -65,7 +64,7 @@ export default memo(function RecipientStep({
     [recipients]
   );
 
-  const isSns = debouncedRecipient.includes(".");
+  const isSns = isRecipientName(debouncedRecipient);
 
   const {
     data: resolvedAddress,
@@ -73,7 +72,7 @@ export default memo(function RecipientStep({
     error: resolveError,
   } = useQuery({
     queryKey: ["resolve-solana-name", debouncedRecipient],
-    queryFn: () => resolveSnsName(debouncedRecipient),
+    queryFn: () => resolveSendName(debouncedRecipient),
     enabled: Boolean(
       debouncedRecipient && !isPublicKey(debouncedRecipient) && isSns
     ),
@@ -89,9 +88,8 @@ export default memo(function RecipientStep({
     if (isPublicKey(text)) {
       setRecipient(text);
     }
-    const isSns = await isSnsName(text);
-    if (isSns) {
-      setRecipient(text);
+    if (isRecipientName(text)) {
+      setRecipient(text.trim());
     }
   };
 
@@ -105,15 +103,20 @@ export default memo(function RecipientStep({
 
   // Focus input on mount
   useEffect(() => {
+    if (!autoFocus) return;
     const timer = setTimeout(() => {
       inputRef.current?.focus();
     }, 300);
     return () => clearTimeout(timer);
-  }, []);
+  }, [autoFocus]);
 
   const { isValid, label, icon } = useMemo(() => {
     if (debouncedRecipient.length === 0) {
-      return { isValid: true, label: "Enter Solana address or .sol handle" };
+      return {
+        isValid: true,
+        label:
+          "Enter a Prydd name, a Solana address, or a .sns or .solana name",
+      };
     }
 
     const target = isPublicKey(debouncedRecipient)
@@ -165,7 +168,11 @@ export default memo(function RecipientStep({
           ),
         };
       }
-      return { isValid: true, label: "Enter Solana address or .sol handle" };
+      return {
+        isValid: true,
+        label:
+          "Enter a Prydd name, a Solana address, or a .sns or .solana name",
+      };
     }
 
     if (isPublicKey(debouncedRecipient)) {
@@ -225,7 +232,7 @@ export default memo(function RecipientStep({
           >
             <BottomSheetTextInput
               className="-ml-1 mb-1.5 w-[235px] py-0 text-base font-medium text-foreground/90"
-              placeholder="Address or .sol handle"
+              placeholder="Address or name"
               placeholderTextColor={palette.fg(0.3)}
               keyboardAppearance={palette.dark ? "dark" : "light"}
               value={recipient}

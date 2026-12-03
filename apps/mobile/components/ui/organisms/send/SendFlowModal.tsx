@@ -1,4 +1,5 @@
 import React, {
+  useEffect,
   useMemo,
   useCallback,
   forwardRef,
@@ -43,6 +44,8 @@ interface SendFlowModalProps {
   onClose?: () => void;
   /** The token to start on, when opened from that token's page. USDC otherwise. */
   initialMint?: string;
+  /** Opens straight on the amount step for this recipient, as a send link does. */
+  linkRecipient?: { address: string; label: string } | null;
 }
 
 type Step = "Recipient" | "Amount";
@@ -52,7 +55,7 @@ const SCREEN_WIDTH = Dimensions.get("window").width;
 const springConfig = {};
 
 export const SendFlowModal = forwardRef<BottomSheetModal, SendFlowModalProps>(
-  ({ mode = "crypto", onClose, initialMint }, ref) => {
+  ({ mode = "crypto", onClose, initialMint, linkRecipient }, ref) => {
     const snapPoints = useMemo(() => ["94%"], []);
     const palette = usePalette();
     const background =
@@ -68,11 +71,23 @@ export const SendFlowModal = forwardRef<BottomSheetModal, SendFlowModalProps>(
 
     const [, setStep] = useState<Step>("Recipient");
     const [recipient, setRecipient] = useState<string>("");
+    const [recipientLabel, setRecipientLabel] = useState<string | undefined>();
     const [bankRecipient, setBankRecipient] = useState<BankRecipient | null>(
       null
     );
 
     const translateX = useSharedValue(0);
+    const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    useEffect(() => {
+      if (!linkRecipient) return;
+      // A link that lands just after the sheet closed must outlive the reset.
+      if (resetTimer.current) clearTimeout(resetTimer.current);
+      setRecipient(linkRecipient.address);
+      setRecipientLabel(linkRecipient.label);
+      setStep("Amount");
+      translateX.value = -SCREEN_WIDTH;
+    }, [linkRecipient, translateX]);
 
     const renderBackdrop = useCallback(
       (props: BottomSheetBackdropProps) => <BlurBackdrop {...props} />,
@@ -83,9 +98,10 @@ export const SendFlowModal = forwardRef<BottomSheetModal, SendFlowModalProps>(
       (index: number) => {
         if (index === -1 && onClose) {
           onClose();
-          setTimeout(() => {
+          resetTimer.current = setTimeout(() => {
             setStep("Recipient");
             setRecipient("");
+            setRecipientLabel(undefined);
             setBankRecipient(null);
             setSendMint(initialMint ?? getUsdcMint());
             translateX.value = 0;
@@ -109,6 +125,7 @@ export const SendFlowModal = forwardRef<BottomSheetModal, SendFlowModalProps>(
 
     const handleNext = (selectedRecipient: string) => {
       setRecipient(selectedRecipient);
+      setRecipientLabel(undefined);
       showAmount();
     };
 
@@ -182,6 +199,7 @@ export const SendFlowModal = forwardRef<BottomSheetModal, SendFlowModalProps>(
                       onScanPress={handleScanPress}
                       recipient={recipient}
                       setRecipient={setRecipient}
+                      autoFocus={!linkRecipient}
                     />
                   )}
                 </View>
@@ -197,6 +215,7 @@ export const SendFlowModal = forwardRef<BottomSheetModal, SendFlowModalProps>(
                     <AmountStep
                       mode="crypto"
                       recipient={recipient}
+                      recipientLabel={recipientLabel}
                       mint={sendMint}
                       onChooseToken={() => tokenPickerRef.current?.present()}
                       onBack={handleBack}

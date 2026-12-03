@@ -22,9 +22,13 @@ const ART: Record<IllustrationName, ImageSourcePropType | null> = {
   // Stands in until its own render is made: the convert coin already reads
   // as money changing form.
   deposit: require("@/assets/illustrations/convert.webp"),
-  // Same stand-in until the identity render (a painted shield) is made.
-  verify: require("@/assets/illustrations/convert.webp"),
+  verify: require("@/assets/illustrations/verify.webp"),
   limit: require("@/assets/illustrations/limit.webp"),
+  invite: require("@/assets/illustrations/invite.webp"),
+  name: require("@/assets/illustrations/name.webp"),
+  grow: require("@/assets/illustrations/grow.webp"),
+  lend: require("@/assets/illustrations/lend.webp"),
+  risk: require("@/assets/illustrations/risk.webp"),
 };
 
 export type IllustrationName =
@@ -37,7 +41,12 @@ export type IllustrationName =
   | "error"
   | "deposit"
   | "verify"
-  | "limit";
+  | "limit"
+  | "invite"
+  | "name"
+  | "grow"
+  | "lend"
+  | "risk";
 
 export function Illustration({
   name,

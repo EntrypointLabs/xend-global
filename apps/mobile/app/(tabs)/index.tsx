@@ -1,9 +1,9 @@
-import { ScrollView, View } from "react-native";
+import { Alert, ScrollView, View } from "react-native";
 import { useResponsiveLayout } from "@/hooks/useResponsiveLayout";
 import { Typography } from "@/components/ui/atoms/Typography";
 import TabHeaderText from "@/components/ui/atoms/TabHeaderText";
 import { Ionicons } from "@expo/vector-icons";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 import { ScreenLayout } from "@/components/ui/layout";
 import { SendModal } from "@/components/ui/organisms/modals/SendModal";
@@ -35,8 +35,19 @@ import {
 } from "@/components/ui/organisms/home/StatusCarousel";
 import { homeNudges, type NudgeKey } from "@/utils/homeNudges";
 import { useRouter } from "expo-router";
+import {
+  registerTourScrollReset,
+  requestHomeTour,
+  useTourTarget,
+} from "@/components/tour/targets";
+import { useAuth } from "@/contexts/AuthContext";
+import { useGuideSeen } from "@/utils/guides";
+import { useReferralAsk } from "@/hooks/useReferralAsk";
 import { BottomSheetModal } from "@gorhom/bottom-sheet";
 import { SendFlowModal } from "@/components/ui/organisms/send/SendFlowModal";
+import { onSendLink, takeSendLink } from "@/utils/sendLinks";
+import { resolveSendName } from "@/utils/pryddNames";
+import { NameLookupError } from "@/utils/solana";
 import type { SendMode } from "@/components/ui/organisms/send/bankAccount";
 import BalanceView from "@/components/BalanceView";
 import { cn } from "@/utils/cn";
@@ -74,6 +85,7 @@ const SECTION_GAP = 21;
 const CARD_DROP = 12;
 
 const NUDGE_ART: Record<NudgeKey, Pick<StatusItem, "art">> = {
+  tour: { art: "phone" },
   earn: { art: "earn" },
   "bank-payout": { art: "bank" },
 };
@@ -103,6 +115,10 @@ function HomeScreenContent() {
   const palette = usePalette();
   const router = useRouter();
   const swapEnabled = useFeature("swap");
+  const balanceTarget = useTourTarget("balance");
+  const addMoneyTarget = useTourTarget("add-money");
+  const sendTarget = useTourTarget("send");
+  const swapTarget = useTourTarget("swap");
   const { size } = useResponsiveLayout();
   const {
     showReceiveModal,
@@ -129,6 +145,14 @@ function HomeScreenContent() {
   const { data: rates, isError: ratesFailed } = useDisplayRates();
   const countryCard = useCountryCard();
   const collapseOnScroll = useCollapseOnScroll();
+  const scrollRef = useRef<ScrollView>(null);
+  useEffect(
+    () =>
+      registerTourScrollReset(() =>
+        scrollRef.current?.scrollTo({ y: 0, animated: false })
+      ),
+    []
+  );
 
   // Everything the Consumer owns, in USD: cash, investments and Earn. The Card
   // joins this sum when it holds a balance of its own.
@@ -146,6 +170,43 @@ function HomeScreenContent() {
   const { name: walletName } = useWalletName();
   const sendFlowModalRef = useRef<BottomSheetModal>(null);
   const [sendMode, setSendMode] = useState<SendMode>("crypto");
+  const [linkRecipient, setLinkRecipient] = useState<{
+    address: string;
+    label: string;
+  } | null>(null);
+
+  // A send link (prydd.co/send/<name>) opens Send on the amount step, with the
+  // name already looked up.
+  const sendLinkSeq = useRef(0);
+  useEffect(() => {
+    const open = () => {
+      const name = takeSendLink();
+      if (!name) return;
+      // Only the newest link may open Send: an older lookup that finishes
+      // late must not swap the recipient under the Consumer.
+      const seq = ++sendLinkSeq.current;
+      resolveSendName(name)
+        .then((address) => {
+          if (seq !== sendLinkSeq.current) return;
+          gateSend(() => {
+            setSendMode("crypto");
+            setLinkRecipient({ address, label: name });
+            sendFlowModalRef.current?.present();
+          });
+        })
+        .catch((err) => {
+          if (seq !== sendLinkSeq.current) return;
+          Alert.alert(
+            "Couldn't open Send",
+            err instanceof NameLookupError
+              ? err.message
+              : "Try again in a moment."
+          );
+        });
+    };
+    open();
+    return onSendLink(open);
+  }, [gateSend]);
   const qrCodeModalRef = useRef<BottomSheetModal>(null);
 
   const history = useBalanceHistory(total);
@@ -155,8 +216,13 @@ function HomeScreenContent() {
   // the empty-state copy only belongs on an account known to hold nothing.
   const known = total !== null;
   const earnDepositsEnabled = useFeature("earnDeposits");
+  const guideNudgesEnabled = useFeature("guideNudges");
+  const tourSeen = useGuideSeen("home-tour");
+  const { sessionTier } = useAuth();
   const earnHeadlineApy = useEarnHeadlineApy();
   const nudges: StatusItem[] = homeNudges({
+    tourPending:
+      guideNudgesEnabled && tourSeen === false && sessionTier === "full",
     cashUsd: known ? portfolio.cashUsd : null,
     earnUsd: earnBalance,
     earnDepositsEnabled,
@@ -171,6 +237,10 @@ function HomeScreenContent() {
     ...NUDGE_ART[nudge.key],
     onPress: () => {
       analytics.track("nudge_tapped", { nudge: nudge.key });
+      if (nudge.key === "tour") {
+        requestHomeTour();
+        return;
+      }
       if (nudge.key === "earn") {
         router.push("/earn");
         return;
@@ -194,6 +264,7 @@ function HomeScreenContent() {
           {/* The gutter lives inside the scroll view. Outside it, the view's own
           bounds would shear the shadows off at the screen's left and right. */}
           <ScrollView
+            ref={scrollRef}
             {...collapseOnScroll}
             // The scroll view clips what it draws, so it starts higher and
             // pads back down: the hide-balance glass and its shadow get room
@@ -276,47 +347,56 @@ function HomeScreenContent() {
               ) : (
                 // The total is the way into its parts: Cash, Investments and
                 // Earn each have a page, and Home has no other route to them.
-                <HapticPressable
-                  accessibilityRole="link"
-                  accessibilityLabel={
-                    hidden
-                      ? "Total balance, hidden"
-                      : total === null
-                        ? "Total balance unavailable"
-                        : `Total balance, $${totalDisplay}`
-                  }
-                  accessibilityHint="Shows what it is made of"
-                  onPress={() => {
-                    trackHomeAction("balance");
-                    router.push("/balance");
-                  }}
+                <View
+                  ref={balanceTarget}
+                  collapsable={false}
                   className="self-start"
                 >
-                  <View className="flex-row items-center gap-1">
-                    <Typography
-                      weight="500"
-                      className={cn("text-sm", S.caption)}
-                    >
-                      Total Balance
-                    </Typography>
-                    <Ionicons
-                      name="chevron-forward"
-                      size={13}
-                      color={S.colors.caption}
-                    />
-                  </View>
-                  <View className="flex-row flex-wrap items-baseline gap-x-2">
-                    <Amount
-                      rolling
-                      hidden={hidden}
-                      weight="700"
-                      className={cn("leading-[120%] tracking-[-1.1px]", S.ink)}
-                      style={{ fontSize: size(40) }}
-                      amount={totalDisplay}
-                    />
-                    {dayChange !== null && <DayChange amount={dayChange} />}
-                  </View>
-                </HapticPressable>
+                  <HapticPressable
+                    accessibilityRole="link"
+                    accessibilityLabel={
+                      hidden
+                        ? "Total balance, hidden"
+                        : total === null
+                          ? "Total balance unavailable"
+                          : `Total balance, $${totalDisplay}`
+                    }
+                    accessibilityHint="Shows what it is made of"
+                    onPress={() => {
+                      trackHomeAction("balance");
+                      router.push("/balance");
+                    }}
+                    className="self-start"
+                  >
+                    <View className="flex-row items-center gap-1">
+                      <Typography
+                        weight="500"
+                        className={cn("text-sm", S.caption)}
+                      >
+                        Total Balance
+                      </Typography>
+                      <Ionicons
+                        name="chevron-forward"
+                        size={13}
+                        color={S.colors.caption}
+                      />
+                    </View>
+                    <View className="flex-row flex-wrap items-baseline gap-x-2">
+                      <Amount
+                        rolling
+                        hidden={hidden}
+                        weight="700"
+                        className={cn(
+                          "leading-[120%] tracking-[-1.1px]",
+                          S.ink
+                        )}
+                        style={{ fontSize: size(40) }}
+                        amount={totalDisplay}
+                      />
+                      {dayChange !== null && <DayChange amount={dayChange} />}
+                    </View>
+                  </HapticPressable>
+                </View>
               )}
             </View>
 
@@ -336,29 +416,47 @@ function HomeScreenContent() {
               className="flex-row gap-2"
               style={{ marginBottom: size(SECTION_GAP) }}
             >
-              <ActionButton
-                primary
-                label="Add money"
-                onPress={() => {
-                  trackHomeAction("add_money");
-                  showReceiveModal();
-                }}
-              />
-              <ActionButton
-                label="Send"
-                onPress={() => {
-                  trackHomeAction("send");
-                  gateSend(showSendModal);
-                }}
-              />
-              {swapEnabled && (
+              <View
+                ref={addMoneyTarget}
+                collapsable={false}
+                className="flex-1 flex-row"
+              >
                 <ActionButton
-                  label="Swap"
+                  primary
+                  label="Add money"
                   onPress={() => {
-                    trackHomeAction("swap");
-                    router.push("/swap");
+                    trackHomeAction("add_money");
+                    showReceiveModal();
                   }}
                 />
+              </View>
+              <View
+                ref={sendTarget}
+                collapsable={false}
+                className="flex-1 flex-row"
+              >
+                <ActionButton
+                  label="Send"
+                  onPress={() => {
+                    trackHomeAction("send");
+                    gateSend(showSendModal);
+                  }}
+                />
+              </View>
+              {swapEnabled && (
+                <View
+                  ref={swapTarget}
+                  collapsable={false}
+                  className="flex-1 flex-row"
+                >
+                  <ActionButton
+                    label="Swap"
+                    onPress={() => {
+                      trackHomeAction("swap");
+                      router.push("/swap");
+                    }}
+                  />
+                </View>
               )}
             </View>
 
@@ -444,7 +542,8 @@ function HomeScreenContent() {
           <SendFlowModal
             ref={sendFlowModalRef}
             mode={sendMode}
-            onClose={() => {}}
+            linkRecipient={linkRecipient}
+            onClose={() => setLinkRecipient(null)}
           />
 
           <ReceiveModal
@@ -589,5 +688,6 @@ function localLabels(
 }
 
 export default function HomeScreen() {
+  useReferralAsk();
   return <HomeScreenContent />;
 }

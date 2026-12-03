@@ -6,6 +6,8 @@ import type { TokenPriceProvider } from '../prices/token-price.interface';
 import type { TokenMetadataProvider } from '../tokens/token-metadata.interface';
 import type { SolanaRpc, TokenBalance } from '../solana/solana-rpc.interface';
 import { smartAccounts, supportRequests, users } from '../db/schema';
+import type { NamesService } from '../names/names.service';
+import { NameChainError } from '../names/names.errors';
 
 /**
  * Integration tests for WalletsService.deleteMe (mounted at DELETE
@@ -94,7 +96,14 @@ function makeService(opts: {
   account?: SmartAccountsRow | null;
   /** Native SOL at the address, which is not a token account. */
   lamports?: bigint;
-}): { service: WalletsService; store: FakeStore } {
+  releaseIfHeld?: jest.Mock;
+}): {
+  service: WalletsService;
+  store: FakeStore;
+  releaseIfHeld: jest.Mock;
+} {
+  const releaseIfHeld =
+    opts.releaseIfHeld ?? jest.fn().mockResolvedValue(undefined);
   const store: FakeStore = {
     smartAccounts:
       opts.account === null
@@ -158,8 +167,9 @@ function makeService(opts: {
       getOrThrow: () => 'UsDcMint',
       get: () => undefined,
     } as unknown as ConfigService,
+    { releaseIfHeld } as unknown as NamesService,
   );
-  return { service, store };
+  return { service, store, releaseIfHeld };
 }
 
 const usdcMint = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
@@ -188,6 +198,48 @@ describe('WalletsService.deleteMe', () => {
     // again later, instead of hitting a stale unique-constraint conflict.
     expect(store.smartAccounts[0].walletAddress).toBe('deleted-sa_1');
     expect(store.smartAccounts[0].providerUserId).toBe('deleted-sa_1');
+  });
+
+  it('releases their Prydd Name before closing the account', async () => {
+    const { service, store, releaseIfHeld } = makeService({ tokens: [] });
+    releaseIfHeld.mockImplementation(() => {
+      // Still open while the name is being taken back.
+      expect(store.users[0].deletedAt).toBeNull();
+      return Promise.resolve();
+    });
+
+    await service.deleteMe('u_1');
+
+    expect(releaseIfHeld).toHaveBeenCalledWith('u_1');
+    expect(store.users[0].deletedAt).not.toBeNull();
+  });
+
+  it('keeps the account open when the name cannot be released', async () => {
+    const { service, store } = makeService({
+      tokens: [],
+      releaseIfHeld: jest
+        .fn()
+        .mockRejectedValue(new NameChainError(new Error('rpc down'))),
+    });
+
+    await expect(service.deleteMe('u_1')).rejects.toBeInstanceOf(
+      NameChainError,
+    );
+
+    expect(store.users[0].deletedAt).toBeNull();
+    expect(store.smartAccounts[0].walletAddress).not.toMatch(/^deleted-/);
+  });
+
+  it('leaves the name alone while a balance remains', async () => {
+    const { service, releaseIfHeld } = makeService({
+      tokens: [{ mint: usdcMint, amountRaw: 1n, decimals: 6 }],
+    });
+
+    await expect(service.deleteMe('u_1')).rejects.toBeInstanceOf(
+      AccountHasBalanceError,
+    );
+
+    expect(releaseIfHeld).not.toHaveBeenCalled();
   });
 
   it('keeps what they wrote to support, with the reply address taken off it', async () => {

@@ -10,7 +10,7 @@ Routes live under `app/` (expo-router).
 
 - **Sign-up and sign-in** (`(auth)/`, `add-email.tsx`): email first, then a passkey, then the phone's hardware key, then the Account (ADR 0027). An email code on an existing Account opens a read-only entry session; the passkey opens a full one.
 - **Home and Cash** (`(tabs)/index.tsx`, `cash/`): the Balance, read from the Account's vault.
-- **Send** (`(send)/`): to an address, a `.sol` name or a Contact; under the daily limit one passkey signature, above it the phone's key as well.
+- **Send** (`(send)/`): to an address, a `.sns`, `.sol` or `.solana` name, or a Contact; under the daily limit one passkey signature, above it the phone's key as well.
 - **Receive**: address and QR from the Cash surface.
 - **Activity** (`(tabs)/history.tsx`): the unified feed, including merchant Payments and Account events.
 - **Settings** (`(tabs)/settings/`): address book, spending limits, Keys and Recovery (add and remove recovery emails and wallets, review and reject a staged change), replace a lost passkey, restore onto a new phone, connected Merchants with Session revocation, finish an above-limit Payment a Merchant is waiting on.

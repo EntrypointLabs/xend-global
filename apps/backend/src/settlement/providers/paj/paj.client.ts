@@ -60,22 +60,18 @@ const DeclineCode = z.enum([
 const KycSessionSchema = z.object({
   sessionId: z.string().optional(),
   status: KycStatus,
-  customerId: z.string().optional(),
+  externalUserId: z.string().min(1),
   tier: z.number().optional(),
   declineCode: DeclineCode.optional(),
   expiresAt: z.string().optional(),
+  maskedPhone: z.string().optional(),
 });
 
 const KycCustomerSchema = z.object({
-  customerId: z.string().min(1),
+  externalUserId: z.string().min(1),
   status: KycStatus,
   tier: z.number().optional(),
   declineCode: DeclineCode.optional(),
-});
-
-const KycConsentSchema = z.object({
-  version: z.string().min(1),
-  text: z.string().min(1),
 });
 
 export type PajBank = z.infer<typeof BanksSchema>[number];
@@ -84,7 +80,6 @@ export type PajBankAccount = z.infer<typeof BankAccountSchema>;
 export type PajTransaction = z.infer<typeof TransactionSchema>;
 export type PajKycSession = z.infer<typeof KycSessionSchema>;
 export type PajKycCustomer = z.infer<typeof KycCustomerSchema>;
-export type PajKycConsent = z.infer<typeof KycConsentSchema>;
 
 const SOLANA_USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 
@@ -94,7 +89,8 @@ interface RampCommon {
   /** USDC, as a decimal number of whole tokens. */
   amount?: number;
   webhookURL?: string;
-  customerId?: string;
+  /** Sent only for a Consumer PAJ has verified; PAJ refuses it otherwise. */
+  externalUserId?: string;
 }
 
 export class PajRequestError extends Error {
@@ -207,19 +203,10 @@ export class PajClient {
     }
   }
 
-  async kycConsent(): Promise<PajKycConsent> {
-    return KycConsentSchema.parse(
-      await this.request('/pub/v2/kyc/consent', {
-        timeoutMs: DEFAULT_TIMEOUT_MS,
-      }),
-    );
-  }
-
   /** The BVN goes straight through; it is never stored or logged here. */
   async createKycSession(input: {
     externalUserId: string;
     bvn: string;
-    consentVersion: string;
   }): Promise<PajKycSession> {
     return KycSessionSchema.parse(
       await this.request('/pub/v2/kyc/sessions', {
@@ -229,7 +216,6 @@ export class PajClient {
           idNumber: input.bvn,
           idType: 'BVN',
           country: 'NG',
-          consentVersion: input.consentVersion,
         },
         timeoutMs: REGISTRATION_TIMEOUT_MS,
       }),
@@ -254,10 +240,10 @@ export class PajClient {
     );
   }
 
-  async getKycCustomer(customerId: string): Promise<PajKycCustomer> {
+  async getKycCustomer(externalUserId: string): Promise<PajKycCustomer> {
     return KycCustomerSchema.parse(
       await this.request(
-        `/pub/v2/customers/${encodeURIComponent(customerId)}`,
+        `/pub/v2/customers/${encodeURIComponent(externalUserId)}`,
         { timeoutMs: DEFAULT_TIMEOUT_MS },
       ),
     );
@@ -333,7 +319,7 @@ function rampAmounts(input: RampCommon): Record<string, unknown> {
     ...(input.fiatAmount !== undefined ? { fiatAmount: input.fiatAmount } : {}),
     ...(input.amount !== undefined ? { amount: input.amount } : {}),
     ...(input.webhookURL ? { webhookURL: input.webhookURL } : {}),
-    ...(input.customerId ? { customerId: input.customerId } : {}),
+    ...(input.externalUserId ? { externalUserId: input.externalUserId } : {}),
   };
 }
 

@@ -14,6 +14,7 @@ describe('FeaturesController', () => {
       swap: true,
       earnDeposits: true,
       hideMyWallet: true,
+      guideNudges: true,
     });
   });
 
@@ -21,6 +22,7 @@ describe('FeaturesController', () => {
     ['SWAP_KILLSWITCH', 'swap'],
     ['EARN_DEPOSITS_KILLSWITCH', 'earnDeposits'],
     ['HIDE_MY_WALLET_KILLSWITCH', 'hideMyWallet'],
+    ['GUIDE_NUDGES_KILLSWITCH', 'guideNudges'],
   ])('%s switches off %s and nothing else', (key, feature) => {
     const features = controllerWith({ [key]: true }).current();
 
@@ -28,6 +30,7 @@ describe('FeaturesController', () => {
       swap: feature !== 'swap',
       earnDeposits: feature !== 'earnDeposits',
       hideMyWallet: feature !== 'hideMyWallet',
+      guideNudges: feature !== 'guideNudges',
     });
   });
 

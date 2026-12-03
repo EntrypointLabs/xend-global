@@ -83,13 +83,13 @@ describe('PAJ naira deposits', () => {
       quote,
       fields: {},
       destinationAddress: VAULT,
-      customerId: 'cus_1',
+      externalUserId: 'prydd_abc',
       webhookUrl: 'https://api.example/webhooks/fiat/paj',
     });
     expect(client.createOnramp).toHaveBeenCalledWith({
       fiatAmount: 50000,
       recipient: VAULT,
-      customerId: 'cus_1',
+      externalUserId: 'prydd_abc',
       webhookURL: 'https://api.example/webhooks/fiat/paj',
     });
     expect(order.reference).toBe('paj-1');

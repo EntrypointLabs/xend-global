@@ -2,6 +2,8 @@ import type { FiatDirection, FiatStatus } from '../fiat-provider.interface';
 import type { FiatOrder, FiatQuote } from '../fiat.types';
 
 export const DEFAULT_UNVERIFIED_LIMIT_NAIRA = 50_000;
+/** PAJ's cap once a Consumer has passed BVN verification. */
+export const DEFAULT_VERIFIED_LIMIT_NAIRA = 5_000_000;
 export const LIMIT_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 // An order that ended without money moving no longer uses the allowance. An
@@ -40,29 +42,37 @@ export function usedNairaMinor(
 }
 
 export interface LimitCheck {
+  /** The cap that applies to this Consumer now: unverified or verified. */
   limitMinor: string;
   usedMinor: string;
   /** True when this amount needs a verified identity. */
   verificationRequired: boolean;
+  /** True when the amount is past even the verified cap, so verifying won't help. */
+  limitReached: boolean;
 }
 
 /**
- * Unverified Consumers may move up to the limit per order and up to the same
- * limit across any 24 hours in one direction, so a large amount cannot be
- * split to avoid it.
+ * Both caps count the same way: per order and across any 24 hours in one
+ * direction, so a large amount cannot be split to avoid them.
  */
-export function checkUnverifiedLimit(input: {
+export function checkNairaLimit(input: {
   amountMinor: bigint;
   usedMinor: bigint;
-  limitMinor: bigint;
+  unverifiedLimitMinor: bigint;
+  verifiedLimitMinor: bigint;
   verified: boolean;
 }): LimitCheck {
-  const over =
-    input.amountMinor > input.limitMinor ||
-    input.usedMinor + input.amountMinor > input.limitMinor;
+  const over = (limit: bigint) =>
+    input.amountMinor > limit || input.usedMinor + input.amountMinor > limit;
+  const limitReached = over(input.verifiedLimitMinor);
   return {
-    limitMinor: input.limitMinor.toString(),
+    limitMinor: (input.verified
+      ? input.verifiedLimitMinor
+      : input.unverifiedLimitMinor
+    ).toString(),
     usedMinor: input.usedMinor.toString(),
-    verificationRequired: !input.verified && over,
+    verificationRequired:
+      !input.verified && !limitReached && over(input.unverifiedLimitMinor),
+    limitReached,
   };
 }

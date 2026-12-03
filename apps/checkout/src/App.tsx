@@ -321,6 +321,7 @@ export function App() {
             onError={(err: unknown) => handleError(phase.intent, err)}
             onCancel={() => deliverCancel(phase.intent, 'pay')}
             waitForTerminal={launch?.mode === 'redirect'}
+            opener={launch?.opener ?? null}
           />
         </Suspense>
       );

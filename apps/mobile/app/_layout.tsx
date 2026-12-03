@@ -146,6 +146,10 @@ const FULL_SCREEN_ROUTES = [
   "add-naira",
   "verify-identity",
   "naira-limits",
+  "invite/index",
+  "invite/code",
+  "name/index",
+  "name/choose",
   "earn/[provider]",
   "token/[mint]",
 ] as const;

@@ -24,6 +24,7 @@ import type {
   DeleteAccountResponse,
   WalletResponse,
 } from './dtos';
+import { NamesService } from '../names/names.service';
 
 /**
  * A Consumer tried to delete their account while a token balance remains.
@@ -54,6 +55,7 @@ export class WalletsService {
     @Inject(TOKEN_PRICE_PROVIDER) private prices: TokenPriceProvider,
     @Inject(TOKEN_METADATA_PROVIDER) private metadata: TokenMetadataProvider,
     private config: ConfigService,
+    private names: NamesService,
   ) {}
 
   async getMe(userId: string): Promise<WalletResponse> {
@@ -208,6 +210,10 @@ export class WalletsService {
    *
    * One transaction, so a failure part way leaves an account that can still
    * sign in and try again, rather than one locked out with half of this done.
+   *
+   * A Prydd Name is released before any of that: once the Consumer is locked
+   * out, a name still pointing at their vault would take payments they can
+   * never reach. If the release fails, the account stays open.
    */
   async deleteMe(userId: string): Promise<DeleteAccountResponse> {
     const [account] = await this.db.client
@@ -239,6 +245,8 @@ export class WalletsService {
         );
       }
     }
+
+    await this.names.releaseIfHeld(userId);
 
     await this.db.withTransaction(async () => {
       await this.db.client

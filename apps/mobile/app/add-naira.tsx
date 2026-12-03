@@ -25,7 +25,8 @@ import { displayMoney, usdcAsDollars } from "@/utils/display-money";
 import {
   fiatErrorCode,
   fiatErrorMessage,
-  nairaAllowanceLeft,
+  nairaAllowanceKnown,
+  nairaLimitState,
   type FiatOrder,
 } from "@/utils/fiat";
 import { cn } from "@/utils/cn";
@@ -145,9 +146,13 @@ function AmountStage({ onOrder }: { onOrder: (orderId: string) => void }) {
     placeholderData: (previous) => previous,
   });
 
-  const left = limits.data ? nairaAllowanceLeft(limits.data, "receive") : null;
+  const left = limits.data ? nairaAllowanceKnown(limits.data, "receive") : null;
   const verified = limits.data?.verified === true;
-  const overLimit = !verified && left !== null && BigInt(amount * 100) > left;
+  const limitState = limits.data
+    ? nairaLimitState(limits.data, "receive", BigInt(amount * 100))
+    : "ok";
+  const overLimit = limitState === "verify";
+  const reached = limitState === "reached";
   const estimate =
     quote.data && amount === debounced
       ? usdcAsDollars(quote.data.credit.amountMinor, "down")
@@ -159,6 +164,7 @@ function AmountStage({ onOrder }: { onOrder: (orderId: string) => void }) {
       router.push("/verify-identity");
       return;
     }
+    if (reached) return;
     setBusy(true);
     setError(null);
     const flow = trackFlow("naira_deposit", {
@@ -212,7 +218,7 @@ function AmountStage({ onOrder }: { onOrder: (orderId: string) => void }) {
             title={
               overLimit ? `Verify to add ${naira(amount)}` : "Get bank details"
             }
-            disabled={amount < MIN_NAIRA}
+            disabled={amount < MIN_NAIRA || reached}
             loading={busy}
             onPress={() => void start()}
           />
@@ -323,7 +329,16 @@ function AmountStage({ onOrder }: { onOrder: (orderId: string) => void }) {
           }
         />
         {verified ? (
-          <Row label="Limit" value="Raised" />
+          <Row
+            label="Left today"
+            value={
+              left !== null
+                ? displayMoney("NGN", left.toString())
+                : limits.data
+                  ? "Raised"
+                  : "Checking…"
+            }
+          />
         ) : (
           <HapticPressable
             accessibilityRole="button"
@@ -339,7 +354,7 @@ function AmountStage({ onOrder }: { onOrder: (orderId: string) => void }) {
                 weight="600"
                 className={cn(
                   "text-[15px] tabular-nums",
-                  overLimit ? "text-destructive" : "text-ink"
+                  overLimit || reached ? "text-destructive" : "text-ink"
                 )}
               >
                 {left === null
@@ -353,14 +368,24 @@ function AmountStage({ onOrder }: { onOrder: (orderId: string) => void }) {
           </HapticPressable>
         )}
       </View>
-      {overLimit ? (
+      {overLimit && limits.data ? (
         <Footnote className="mt-4">
-          Without verification you can add up to ₦50,000 in any 24 hours.
-          Verifying takes a minute with your BVN.
+          {`Without verification you can add up to ${nairaCap(limits.data.unverifiedLimitMinor ?? limits.data.limitMinor)} in any 24 hours. Verifying with your BVN takes a minute${limits.data.verifiedLimitMinor ? ` and raises it to ${nairaCap(limits.data.verifiedLimitMinor)}` : ""}.`}
+        </Footnote>
+      ) : reached && left !== null && limits.data ? (
+        <Footnote tone="error" className="mt-4">
+          {verified || !limits.data.verifiedLimitMinor
+            ? `That's more than the ${displayMoney("NGN", left.toString())} you can add today. Room comes back as the 24 hours pass.`
+            : `That's more than the ${nairaCap(limits.data.verifiedLimitMinor)} anyone can add in 24 hours, even after verifying.`}
         </Footnote>
       ) : null}
     </FeatureScreen>
   );
+}
+
+/** A cap in whole naira, as people say it: ₦5,000,000. */
+function nairaCap(minor: string): string {
+  return displayMoney("NGN", minor).replace(/\.00$/, "");
 }
 
 /** Steps the display type down so a long amount stays on one line. */

@@ -83,6 +83,19 @@ import {
   type SupportRequestInput,
   type SupportRequestResponse,
 } from "@/utils/support";
+import {
+  ClaimReferralResponseSchema,
+  MyReferralsSchema,
+  type MyReferrals,
+} from "@/utils/referrals";
+import {
+  MyNameSchema,
+  NameAvailabilitySchema,
+  PryddNameSchema,
+  type MyName,
+  type NameAvailability,
+  type PryddName,
+} from "@/utils/names";
 
 /**
  * /auth/exchange request + response. Mirrors `ExchangeRequestSchema` and
@@ -603,6 +616,8 @@ export const SubmitSwapResponseSchema = z.object({ signature: z.string() });
 export const AwaitingPaymentSchema = z.object({
   reference: z.string(),
   merchantDisplayName: z.string(),
+  /** The store's web origin, where its payout wallet is published. */
+  merchantOrigin: z.string().nullable().optional(),
   /** ISO 4217, whatever the Merchant priced in. */
   displayCurrency: z.string(),
   displayAmountMinor: z.string(),
@@ -866,6 +881,9 @@ export function apiErrorMaskedEmail(err: unknown): string | null {
   const masked = err instanceof ApiError ? err.data?.maskedEmail : null;
   return typeof masked === "string" ? masked : null;
 }
+
+/** The demo seed's claimed name, kept for the session so its screens can be shown. */
+let demoName: PryddName | null = null;
 
 class BackendClient {
   private baseUrl: string;
@@ -2002,6 +2020,108 @@ class BackendClient {
       auth: true,
     });
     FeedbackResponseSchema.parse(raw);
+  }
+
+  /** GET /referrals/me: the Consumer's code to share and who it brought. */
+  async getMyReferrals(): Promise<MyReferrals> {
+    if (SEED_DEMO) {
+      return {
+        code: "PRYDD42",
+        link: "https://prydd.co/r/PRYDD42",
+        referrals: 3,
+        referred: false,
+        canClaim: true,
+      };
+    }
+    const raw = await this.request<unknown>("/referrals/me", { auth: true });
+    return MyReferralsSchema.parse(raw);
+  }
+
+  /**
+   * POST /referrals/claim: says who brought this Consumer. Refused with
+   * REFERRAL_CODE_NOT_FOUND, REFERRAL_SELF, REFERRAL_ALREADY_CLAIMED or
+   * REFERRAL_WINDOW_CLOSED, each with a message fit to show as is.
+   */
+  async claimReferral(code: string): Promise<void> {
+    if (SEED_DEMO) {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      return;
+    }
+    const raw = await this.request<unknown>("/referrals/claim", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+      auth: true,
+    });
+    ClaimReferralResponseSchema.parse(raw);
+  }
+
+  /** GET /names/me: the Consumer's public name, or null, and whether claiming is open. */
+  async getMyName(): Promise<MyName> {
+    if (SEED_DEMO) return { name: demoName, claimsOpen: true };
+    const raw = await this.request<unknown>("/names/me", { auth: true });
+    return MyNameSchema.parse(raw);
+  }
+
+  /** GET /names/:name (public): the Account a Prydd name pays. 404 when nobody holds it. */
+  async lookupPryddName(name: string): Promise<PryddName> {
+    if (SEED_DEMO) {
+      if (name === demoName?.name) return demoName;
+      if (name !== "tolu")
+        throw new ApiError("Name not found", 404, { code: "NAME_NOT_FOUND" });
+      return {
+        name,
+        snsName: null,
+        url: `https://${name}.prydd.co`,
+        address: "DemoTo1u1111111111111111111111111111111111",
+      };
+    }
+    const raw = await this.request<unknown>(
+      `/names/${encodeURIComponent(name)}`
+    );
+    return PryddNameSchema.parse(raw);
+  }
+
+  /** GET /names/availability: whether `name` can be claimed, and if not why. */
+  async checkNameAvailability(name: string): Promise<NameAvailability> {
+    if (SEED_DEMO) return { name, available: true };
+    const raw = await this.request<unknown>(
+      `/names/availability?name=${encodeURIComponent(name)}`,
+      { auth: true }
+    );
+    return NameAvailabilitySchema.parse(raw);
+  }
+
+  /**
+   * POST /names: creates `<name>.prydd.sns` pointing at the Account. Refused
+   * with NAME_INVALID, NAME_TAKEN, NAME_ALREADY_HELD, NAME_NEEDS_ACCOUNT,
+   * NAMES_UNAVAILABLE or NAME_CHAIN_FAILED, each with a message fit to show.
+   */
+  async claimName(name: string): Promise<PryddName> {
+    if (SEED_DEMO) {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      demoName = {
+        name,
+        snsName: null,
+        url: `https://${name}.prydd.co`,
+        address: "DemoVau1t1111111111111111111111111111111111",
+      };
+      return demoName;
+    }
+    const raw = await this.request<unknown>("/names", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+      auth: true,
+    });
+    return PryddNameSchema.parse(raw);
+  }
+
+  /** DELETE /names/me: takes the name off-chain. */
+  async releaseName(): Promise<void> {
+    if (SEED_DEMO) {
+      demoName = null;
+      return;
+    }
+    await this.request<unknown>("/names/me", { method: "DELETE", auth: true });
   }
 
   /** POST /transfers/prepare — backend builds an unsigned v0 transaction

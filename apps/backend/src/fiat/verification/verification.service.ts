@@ -36,6 +36,15 @@ const DECISIONS: Record<string, VerificationStatus> = {
   DECLINED: 'declined',
 };
 
+/**
+ * PAJ no longer serves consent text, so the wording the Consumer agrees to is
+ * ours. Bump the version whenever the text changes.
+ */
+export const VERIFICATION_CONSENT = {
+  version: 'prydd-2026-11-29',
+  text: 'I agree that Paj may check my BVN with the Nigeria Inter-Bank Settlement System and send a code to the phone number on my BVN record, to confirm my identity for naira transfers.',
+} as const;
+
 const PUBLIC_STATUS: Record<string, VerificationStatus> = {
   OTP_SENT: 'code_sent',
   IN_REVIEW: 'in_review',
@@ -61,14 +70,14 @@ export class FiatVerificationService {
 
   async view(userId: string): Promise<VerificationView> {
     let row = await this.row(userId);
-    if (row?.status === 'IN_REVIEW' && row.customerId) {
+    if (row?.status === 'IN_REVIEW') {
       row = await this.refresh(row).catch(() => row);
     }
     return toView(row);
   }
 
-  async consent(): Promise<{ version: string; text: string }> {
-    return this.call(() => this.paj.kycConsent());
+  consent(): { version: string; text: string } {
+    return VERIFICATION_CONSENT;
   }
 
   async start(
@@ -76,11 +85,18 @@ export class FiatVerificationService {
     bvn: string,
     consentVersion: string,
   ): Promise<VerificationView> {
+    if (consentVersion !== VERIFICATION_CONSENT.version) {
+      throw new FiatError(
+        'CONSENT_OUTDATED',
+        'The terms changed. Read them again and continue.',
+        409,
+      );
+    }
     const existing = await this.row(userId);
     if (existing?.status === 'VERIFIED') return toView(existing);
     const externalUserId = existing?.externalUserId ?? this.pseudonym(userId);
     const session = await this.call(() =>
-      this.paj.createKycSession({ externalUserId, bvn, consentVersion }),
+      this.paj.createKycSession({ externalUserId, bvn }),
     );
     return toView(await this.save(userId, externalUserId, session), session);
   }
@@ -105,7 +121,7 @@ export class FiatVerificationService {
           "That code didn't match. Check it and try again.",
         );
       }
-      throw this.unavailable(error);
+      throw await this.sessionFailure(row, error);
     }
     return toView(
       await this.save(userId, row.externalUserId, session),
@@ -122,29 +138,30 @@ export class FiatVerificationService {
         409,
       );
     }
-    const sessionId = row.sessionId;
-    const session = await this.call(() => this.paj.resendKycOtp(sessionId));
+    let session: PajKycSession;
+    try {
+      session = await this.paj.resendKycOtp(row.sessionId);
+    } catch (error) {
+      throw await this.sessionFailure(row, error);
+    }
     return toView(
       await this.save(userId, row.externalUserId, session),
       session,
     );
   }
 
-  /** The partner's customer id, only while the Consumer is verified. */
-  async verifiedCustomerId(userId: string): Promise<string | null> {
+  /** The id PAJ knows the Consumer by, only while they are verified. */
+  async verifiedExternalUserId(userId: string): Promise<string | null> {
     const row = await this.row(userId);
-    return row?.status === 'VERIFIED' ? row.customerId : null;
+    return row?.status === 'VERIFIED' ? row.externalUserId : null;
   }
 
   /**
    * A decision PAJ reports later, usually the end of a manual review. The
-   * callback is unsigned, so it is acted on only when it names a customer
-   * this person already has with us, and the status comes from PAJ's API.
+   * callback is acted on only when it names a person we already started
+   * verifying, and the status is read back from PAJ's API, never the body.
    */
-  async applyHook(input: {
-    externalUserId: string;
-    customerId: string;
-  }): Promise<boolean> {
+  async applyHook(input: { externalUserId: string }): Promise<boolean> {
     const [row] = await this.db.client
       .select()
       .from(fiatVerifications)
@@ -154,13 +171,13 @@ export class FiatVerificationService {
           eq(fiatVerifications.externalUserId, input.externalUserId),
         ),
       );
-    if (!row?.customerId || row.customerId !== input.customerId) return false;
+    if (!row) return false;
     await this.refresh(row);
     return true;
   }
 
   private async refresh(row: Row): Promise<Row> {
-    const customer = await this.paj.getKycCustomer(row.customerId!);
+    const customer = await this.paj.getKycCustomer(row.externalUserId);
     const updated = await this.decide(row.userId, (tx) =>
       tx
         .update(fiatVerifications)
@@ -177,14 +194,18 @@ export class FiatVerificationService {
   }
 
   /**
-   * Runs a write with the Consumer's row locked, and reports a decision the
-   * write moved it into. A review that lands while the app is also polling
-   * is then reported by whichever got the lock first, and only once.
+   * Runs a write and reports a decision it moved the Consumer into. With
+   * analytics on, the row is locked first so a review that lands while the
+   * app is also polling is reported by whichever got the lock, and only once.
    */
   private async decide(
     userId: string,
     write: (tx: DbExecutor) => Promise<Row[]>,
   ): Promise<Row | undefined> {
+    if (!this.analytics?.enabled) {
+      const [row] = await write(this.db.client);
+      return row;
+    }
     const { before, after } = await this.db.client.transaction(async (tx) => {
       const [prior] = await tx
         .select({ status: fiatVerifications.status })
@@ -223,7 +244,6 @@ export class FiatVerificationService {
       externalUserId,
       status: session.status,
       sessionId: session.sessionId ?? null,
-      customerId: session.customerId ?? null,
       tier: session.tier ?? null,
       declineCode: session.declineCode ?? null,
       updatedAt: new Date(),
@@ -245,6 +265,37 @@ export class FiatVerificationService {
       this.config.get<string>('PAJ_API_KEY') ??
       '';
     return `prydd_${createHmac('sha256', key).update(userId).digest('hex').slice(0, 32)}`;
+  }
+
+  /**
+   * PAJ answers 404 for a session it no longer knows, usually one that expired
+   * or was replaced. Retrying can never work, so the session is dropped and
+   * the Consumer starts again from their BVN.
+   */
+  private async sessionFailure(row: Row, error: unknown): Promise<FiatError> {
+    if (!(error instanceof PajRequestError) || error.status !== 404) {
+      return this.unavailable(error);
+    }
+    const ageSeconds = Math.round(
+      (Date.now() - row.updatedAt.getTime()) / 1000,
+    );
+    this.logger.warn(`paj.kyc session_gone age_s=${ageSeconds}`);
+    await this.db.client
+      .update(fiatVerifications)
+      .set({ status: 'NOT_STARTED', sessionId: null, updatedAt: new Date() })
+      .where(
+        // A late 404 for an old session must not clear one started since.
+        and(
+          eq(fiatVerifications.userId, row.userId),
+          eq(fiatVerifications.sessionId, row.sessionId ?? ''),
+          eq(fiatVerifications.status, 'OTP_SENT'),
+        ),
+      );
+    return new FiatError(
+      'CODE_EXPIRED',
+      'That code has expired. Enter your BVN again to get a new one.',
+      410,
+    );
   }
 
   private async call<T>(work: () => Promise<T>): Promise<T> {

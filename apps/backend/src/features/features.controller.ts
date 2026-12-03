@@ -5,6 +5,7 @@ export interface FeaturesResponse {
   swap: boolean;
   earnDeposits: boolean;
   hideMyWallet: boolean;
+  guideNudges: boolean;
 }
 
 /**
@@ -27,6 +28,7 @@ export class FeaturesController {
       swap: !this.switchedOff('SWAP_KILLSWITCH'),
       earnDeposits: !this.switchedOff('EARN_DEPOSITS_KILLSWITCH'),
       hideMyWallet: !this.switchedOff('HIDE_MY_WALLET_KILLSWITCH'),
+      guideNudges: !this.switchedOff('GUIDE_NUDGES_KILLSWITCH'),
     };
   }
 

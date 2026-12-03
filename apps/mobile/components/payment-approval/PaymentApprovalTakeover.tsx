@@ -1,3 +1,4 @@
+import { GlassButton } from "@/components/ui/atoms/Glass";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -12,6 +13,7 @@ import * as Haptics from "expo-haptics";
 import { useReducedMotion } from "react-native-reanimated";
 
 import { Typography } from "@/components/ui/atoms/Typography";
+import { storeOrigin } from "@/utils/merchantPayoutWallet";
 import HapticPressable from "@/components/ui/atoms/HapticPressable";
 import { HoldToApprove } from "@/components/payment-approval/HoldToApprove";
 import type {
@@ -216,6 +218,8 @@ export function PaymentApprovalTakeover({
   );
   const usdc = formatMoney("USDC", payment.usdcSettlementRaw);
   const merchant = payment.merchantDisplayName;
+  const origin = storeOrigin(payment.merchantOrigin);
+  const storeHost = origin ? new URL(origin).host : null;
   const busy = phase.kind === "working" || phase.kind === "declining";
   const answered = phase.kind === "succeeded" || phase.kind === "declined";
 
@@ -276,19 +280,21 @@ export function PaymentApprovalTakeover({
                   Waiting at checkout
                 </Typography>
               </View>
-              <HapticPressable
+              <GlassButton
+                radius={999}
+                fallbackClassName="border border-foreground/[0.08] bg-card"
                 onPress={onLater}
                 disabled={busy}
                 accessibilityRole="button"
                 accessibilityLabel="Decide later"
                 hitSlop={8}
                 className={cn(
-                  "size-10 items-center justify-center rounded-full bg-foreground/[0.05]",
+                  "size-10 items-center justify-center rounded-full",
                   busy && "opacity-30"
                 )}
               >
                 <Ionicons name="close" size={20} color={palette.ink} />
-              </HapticPressable>
+              </GlassButton>
             </View>
 
             <View className="flex-1 justify-center">
@@ -321,6 +327,7 @@ export function PaymentApprovalTakeover({
               </Typography>
 
               <View className="mt-8 border-t border-foreground/[0.07]">
+                {storeHost ? <Detail label="Store" value={storeHost} /> : null}
                 {payment.merchantReference ? (
                   <Detail label="For" value={payment.merchantReference} />
                 ) : null}

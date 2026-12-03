@@ -26,6 +26,7 @@ import {
   supportRequests,
   users,
 } from './schema';
+import type { NamesService } from '../names/names.service';
 
 const DATABASE_URL = process.env.CONSUMER_PG_TEST_DATABASE_URL;
 const describePg = DATABASE_URL ? describe : describe.skip;
@@ -338,6 +339,7 @@ describePg('What a Consumer sends the team, on PostgreSQL', () => {
         {} as TokenPriceProvider,
         {} as TokenMetadataProvider,
         { get: () => undefined } as unknown as ConfigService,
+        { releaseIfHeld: jest.fn() } as unknown as NamesService,
       );
     }
 

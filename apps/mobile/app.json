@@ -56,6 +56,16 @@
               "scheme": "https",
               "host": "prydd.co",
               "pathPrefix": "/approve"
+            },
+            {
+              "scheme": "https",
+              "host": "prydd.co",
+              "pathPrefix": "/r/"
+            },
+            {
+              "scheme": "https",
+              "host": "prydd.co",
+              "pathPrefix": "/send/"
             }
           ],
           "category": ["BROWSABLE", "DEFAULT"]

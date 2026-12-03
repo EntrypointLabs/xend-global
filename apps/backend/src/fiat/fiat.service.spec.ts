@@ -424,7 +424,7 @@ describe('FiatService real ramp orders', () => {
       new FiatProviderRegistry([ramp], config),
       new RampStore(),
       {
-        verifiedCustomerId: async () => customer,
+        verifiedExternalUserId: async () => customer,
       } as unknown as FiatVerificationService,
       config,
     );
@@ -451,7 +451,9 @@ describe('FiatService real ramp orders', () => {
         `^https://api\\.example/webhooks/fiat/paj/orders/${order.id}/[0-9a-f]{40}$`,
       ),
     );
-    expect(ramp.createOrder.mock.calls[0][0]).not.toHaveProperty('customerId');
+    expect(ramp.createOrder.mock.calls[0][0]).not.toHaveProperty(
+      'externalUserId',
+    );
 
     const next = await quote(1);
     expect(next.verification?.verificationRequired).toBe(true);
@@ -467,17 +469,49 @@ describe('FiatService real ramp orders', () => {
     expect(await service.limits('ada')).toMatchObject({
       verified: false,
       limitMinor: '5000000',
+      unverifiedLimitMinor: '5000000',
+      verifiedLimitMinor: '500000000',
       used: { receive: '5000000', send: '0' },
     });
   });
 
-  it('sends the verified customer id and lifts the limit', async () => {
-    customer = 'cus_1';
+  it('names the verified Consumer to the provider and lifts the limit', async () => {
+    customer = 'prydd_abc';
     const big = await quote(400_000);
     expect(big.verification?.verificationRequired).toBe(false);
     await create(big.id, 'key-000003');
     expect(ramp.createOrder).toHaveBeenCalledWith(
-      expect.objectContaining({ customerId: 'cus_1' }),
+      expect.objectContaining({ externalUserId: 'prydd_abc' }),
+    );
+  });
+
+  it('caps a verified Consumer at ₦5,000,000 in 24 hours', async () => {
+    customer = 'prydd_abc';
+    expect(await service.limits('ada')).toMatchObject({
+      verified: true,
+      limitMinor: '500000000',
+    });
+    const most = await quote(4_000_000);
+    await create(most.id, 'key-000005');
+    const over = await quote(1_000_001);
+    expect(over.verification).toMatchObject({
+      limitReached: true,
+      verificationRequired: false,
+    });
+    await expect(create(over.id, 'key-000006')).rejects.toEqual(
+      errorCode('LIMIT_REACHED'),
+    );
+    expect(ramp.createOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not send an unverified Consumer to verify for more than verifying allows', async () => {
+    const huge = await quote(5_000_001);
+    expect(huge.verification).toMatchObject({
+      limitReached: true,
+      verificationRequired: false,
+    });
+    await expect(create(huge.id, 'key-000007')).rejects.toEqual(
+      errorCode('LIMIT_REACHED'),
     );
   });
 
@@ -511,7 +545,7 @@ describe('FiatService real ramp orders', () => {
       new FiatProviderRegistry([ramp], config),
       new RampStore(),
       {
-        verifiedCustomerId: async () => null,
+        verifiedExternalUserId: async () => null,
       } as unknown as FiatVerificationService,
       config,
       analytics as unknown as ServerAnalytics,

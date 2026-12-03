@@ -9,6 +9,7 @@ import type {
 } from '../prices/token-price.interface';
 import type { TokenMetadataProvider } from '../tokens/token-metadata.interface';
 import { smartAccounts } from '../db/schema';
+import type { NamesService } from '../names/names.service';
 
 /**
  * Integration tests for WalletsService.getMe and getMeBalances (mounted
@@ -89,6 +90,7 @@ function makeService(opts: {
     fakePrices(opts.prices),
     fakeMetadata(opts.metadata),
     fakeConfig(),
+    { releaseIfHeld: jest.fn() } as unknown as NamesService,
   );
   return { service, store };
 }
@@ -322,6 +324,7 @@ describe('WalletsService (/wallet/me + /wallet/me/balances)', () => {
           getOrThrow: () => usdcMint,
           get: () => usdtMint,
         } as unknown as ConfigService,
+        { releaseIfHeld: jest.fn() } as unknown as NamesService,
       );
 
       const result = await service.getMeBalances('u_1');

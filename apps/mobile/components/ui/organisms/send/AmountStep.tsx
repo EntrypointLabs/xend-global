@@ -29,7 +29,8 @@ import { displayMoney, usdcAsDollars } from "@/utils/display-money";
 import { apiClient } from "@/utils/apiClient";
 import {
   fiatAmountMinor,
-  nairaAllowanceLeft,
+  nairaAllowanceKnown,
+  nairaLimitState,
   type FiatOrder,
 } from "@/utils/fiat";
 import { Footnote, PillButton } from "@/components/ui/kit";
@@ -52,6 +53,8 @@ type AmountStepProps =
   | (StepProps & {
       mode: "crypto";
       recipient: string;
+      /** Shown in place of the address, when Send was opened for a name. */
+      recipientLabel?: string;
       /** The token being sent, chosen in the sheet the Send flow owns. */
       mint: string;
       onChooseToken: () => void;
@@ -84,12 +87,14 @@ function emptyUsdc(): HeldSwapToken {
 
 function CryptoAmountStep({
   recipient,
+  recipientLabel,
   mint,
   onChooseToken,
   onBack,
   onClose,
 }: StepProps & {
   recipient: string;
+  recipientLabel?: string;
   mint: string;
   onChooseToken: () => void;
 }) {
@@ -116,10 +121,10 @@ function CryptoAmountStep({
 
   return (
     <AmountPad
-      // A new token starts from an empty amount: digits typed for one
-      // token mean something else in another.
-      key={token.mint}
-      recipientLabel={truncateAddress(recipient)}
+      // A new token or recipient starts from an empty amount: digits typed
+      // for one mean something else for the other.
+      key={`${token.mint}:${recipient}`}
+      recipientLabel={recipientLabel ?? truncateAddress(recipient)}
       maxDecimals={token.decimals}
       // Fixed while a send is being prepared: a new token would remount the
       // pad and let a second send start beside the one being signed.
@@ -227,16 +232,18 @@ function BankAmountStep({
     placeholderData: (previous) => previous,
   });
 
-  const verified = limits.data?.verified === true;
-  const left =
-    limits.data && !verified ? nairaAllowanceLeft(limits.data, "send") : null;
+  const left = limits.data ? nairaAllowanceKnown(limits.data, "send") : null;
   const tooSmall = kobo > 0n && kobo < MIN_PAYOUT_KOBO;
-  const overLimit = left !== null && kobo > left;
+  const limitState = limits.data
+    ? nairaLimitState(limits.data, "send", kobo)
+    : "ok";
+  const overLimit = limitState === "verify";
+  const reached = limitState === "reached";
   const usdcMinor = BigInt(Math.floor(usdc * 1_000_000));
   const priced =
     quote.data && debounced === minor && !tooSmall ? quote.data : null;
   const short = priced ? BigInt(priced.debit.amountMinor) > usdcMinor : false;
-  const ready = kobo >= MIN_PAYOUT_KOBO && !short;
+  const ready = kobo >= MIN_PAYOUT_KOBO && !short && !reached;
   const naira = displayMoney("NGN", (minor ?? "0").toString());
   const cashLabel = usdcAsDollars(usdcMinor, "down");
   // Home's headline also counts investments and Earn; only cash can be paid
@@ -273,6 +280,7 @@ function BankAmountStep({
       openVerify();
       return;
     }
+    if (reached) return;
     setBusy(true);
     setFailure(null);
     try {
@@ -331,14 +339,22 @@ function BankAmountStep({
               text: `Over the ${displayMoney("NGN", left.toString())} you can send today without verifying.`,
               tone: "error",
             }
-          : kobo >= MIN_PAYOUT_KOBO
+          : reached && left !== null
             ? {
-                text: priced
-                  ? `About ${usdcAsDollars(priced.debit.amountMinor, "nearest")} plus a small fee`
-                  : "Checking the rate…",
-                tone: "muted",
+                text:
+                  limits.data?.verified || !limits.data?.verifiedLimitMinor
+                    ? `Over the ${displayMoney("NGN", left.toString())} you can send today.`
+                    : `Over the ${displayMoney("NGN", limits.data.verifiedLimitMinor)} anyone can send in 24 hours, even after verifying.`,
+                tone: "error",
               }
-            : { text: "", tone: "muted" };
+            : kobo >= MIN_PAYOUT_KOBO
+              ? {
+                  text: priced
+                    ? `About ${usdcAsDollars(priced.debit.amountMinor, "nearest")} plus a small fee`
+                    : "Checking the rate…",
+                  tone: "muted",
+                }
+              : { text: "", tone: "muted" };
 
   return (
     <Pressable accessible={false} onPress={Keyboard.dismiss} className="flex-1">
