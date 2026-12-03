@@ -239,24 +239,11 @@ export function RampTransactionDetail({
           </Group>
         ) : (
           <Group title="Conversion">
-            <Row label={isSend ? "They get" : "You paid"}>
-              <Value>{naira}</Value>
+            <Row label="You converted">
+              <Value>{isSend ? (soldAmount ?? dollars) : naira}</Value>
             </Row>
-            {soldAmount ? (
-              <Row label="You sold">
-                <Value>{soldAmount}</Value>
-              </Row>
-            ) : null}
-            <Row
-              label={
-                soldAmount
-                  ? "Converted to"
-                  : isSend
-                    ? "From your Account"
-                    : "Into your Account"
-              }
-            >
-              <Value>{dollars}</Value>
+            <Row label={isSend ? "They get" : "Into your Account"}>
+              <Value>{isSend ? naira : dollars}</Value>
             </Row>
             {ramp.rate && (
               <Row label="Rate">
