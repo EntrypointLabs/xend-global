@@ -4,11 +4,17 @@ import * as Sentry from "@sentry/react-native";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { useExecuteSwap } from "@/hooks/useExecuteSwap";
-import { BANK_SEND_ROUTE, useSendExecutor } from "@/hooks/useSendExecutor";
+import { useUserId } from "@/hooks/useUserId";
+import { useSendExecutor } from "@/hooks/useSendExecutor";
 import type { BankRecipient } from "@/components/ui/organisms/send/bankAccount";
 import { apiClient } from "@/utils/apiClient";
 import { getUsdcMint } from "@/utils/cluster";
-import { fiatErrorCode, fiatErrorMessage, type FiatOrder } from "@/utils/fiat";
+import {
+  bankOrderFundable,
+  fiatErrorCode,
+  fiatErrorMessage,
+  type FiatOrder,
+} from "@/utils/fiat";
 import { payoutRetryAmount } from "@/utils/nairaSwap";
 import {
   isSwapQuoteExpired,
@@ -18,6 +24,8 @@ import {
 import { bindSwapQuote } from "@/utils/swapTerms";
 
 const SOMETHING_WRONG = "Something went wrong. Nothing was sent.";
+const ORDER_EXPIRED =
+  "This transfer timed out. Nothing was sent. Go back and try again.";
 const TOO_SMALL =
   "That's too little to cover the bank transfer fee. Try a larger amount.";
 const PRICE_MOVED =
@@ -60,6 +68,7 @@ const USDC: SwapToken = {
  */
 export function useNairaPayout() {
   const queryClient = useQueryClient();
+  const userId = useUserId();
   const { execute, isExecuting } = useExecuteSwap();
   const { fundBank } = useSendExecutor();
 
@@ -78,13 +87,18 @@ export function useNairaPayout() {
           available = BigInt(quote.minOutAmountRaw);
         }
 
-        let opened = await openOrder(available, recipient);
+        const routeId = await queryClient.fetchQuery({
+          queryKey: ["fiat", "bank-send-route", userId],
+          queryFn: () => apiClient.fiatBankSendRoute(),
+          staleTime: 5 * 60_000,
+        });
+        let opened = await openOrder(routeId, available, recipient);
         if (opened.status !== "opened") return opened;
         let deposit = depositOf(opened.order);
         const retry = payoutRetryAmount(available, deposit);
         if (retry !== null) {
           await releaseOrder(opened.order.id);
-          opened = await openOrder(retry, recipient);
+          opened = await openOrder(routeId, retry, recipient);
           if (opened.status !== "opened") return opened;
           deposit = depositOf(opened.order);
         }
@@ -109,7 +123,7 @@ export function useNairaPayout() {
         return { status: "failed", reason: reason ?? SOMETHING_WRONG };
       }
     },
-    []
+    [queryClient, userId]
   );
 
   const confirm = useCallback(
@@ -138,6 +152,8 @@ export function useNairaPayout() {
       }
       const { depositAddress } = plan.order.instructions;
       if (!depositAddress) return { status: "failed", reason: SOMETHING_WRONG };
+      if (!bankOrderFundable(plan.order))
+        return { status: "failed", reason: ORDER_EXPIRED };
       const outcome = await execute(
         quote,
         { pay, receive: USDC },
@@ -189,17 +205,14 @@ function depositOf(order: FiatOrder): bigint {
 }
 
 async function openOrder(
+  routeId: string,
   usdcRaw: bigint,
   recipient: BankRecipient
 ): Promise<
   | { status: "opened"; order: FiatOrder }
   | Exclude<PayoutPrepared, { status: "review" }>
 > {
-  const quote = await apiClient.fiatQuote(
-    BANK_SEND_ROUTE,
-    usdcRaw.toString(),
-    "debit"
-  );
+  const quote = await apiClient.fiatQuote(routeId, usdcRaw.toString(), "debit");
   if (quote.verification?.limitReached)
     return {
       status: "failed",
