@@ -61,6 +61,7 @@ export class ServerAnalytics implements OnApplicationShutdown {
     try {
       const properties: Record<string, unknown> = {
         ...props,
+        app: 'backend',
         source: 'server',
       };
       let distinctId: string;

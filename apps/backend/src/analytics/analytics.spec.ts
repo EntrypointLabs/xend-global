@@ -10,7 +10,8 @@ import {
   reasonCode,
   redactLogLine,
 } from './redact';
-import type { ServerAnalytics } from './server-analytics.service';
+import type { ConfigService } from '@nestjs/config';
+import { ServerAnalytics } from './server-analytics.service';
 
 const SIGNATURE =
   '5VfYmGC6bSPb4Qxk3BzR7xYH2nM8kZpL1qWcTeuA9dJsN4rFvXy6oHgE3iKtUwbLmQ';
@@ -194,5 +195,30 @@ describe('createPostHogLogger', () => {
         attributes: { 'log.context': 'MailService' },
       }),
     );
+  });
+});
+
+describe('ServerAnalytics', () => {
+  it('tags every event as the backend app and drops unset props', async () => {
+    const config = {
+      get: (key: string) => (key === 'POSTHOG_KEY' ? 'phc_test' : undefined),
+    } as unknown as ConfigService;
+    const analytics = new ServerAnalytics(config);
+    const capture = jest.fn();
+    (analytics as unknown as { client: { capture: jest.Mock } }).client = {
+      capture,
+      shutdown: jest.fn().mockResolvedValue(undefined),
+    } as never;
+    analytics.capture(
+      'server_transfer_confirmed',
+      { consumerId: 'c-1' },
+      { token: 'USDC', reason: undefined },
+    );
+    expect(capture).toHaveBeenCalledWith({
+      distinctId: 'c-1',
+      event: 'server_transfer_confirmed',
+      properties: { token: 'USDC', app: 'backend', source: 'server' },
+    });
+    await analytics.onApplicationShutdown();
   });
 });
