@@ -22,6 +22,8 @@ export type ServerEventProps = {
   status?: string;
   step?: string;
   attempt?: number;
+  /** `test` for sandbox checkouts, so they can be left out of live counts. */
+  mode?: 'test' | 'live';
 };
 
 export type ServerEventName =

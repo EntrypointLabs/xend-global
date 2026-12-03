@@ -15,18 +15,24 @@ export function AnalyticsWatch() {
   const { user, isAuthenticated } = useAuth();
   const userId: string | undefined = user?.id;
   const wasSignedIn = useRef(false);
+  const resolved = useRef(false);
 
   useEffect(() => {
     analytics.screen(screen);
   }, [screen]);
 
   useEffect(() => {
+    if (isAuthenticated === null) return;
+    // PostHog keeps the last identity across launches, so a session that
+    // starts signed out (expired while closed) must drop it too.
+    const firstResolution = !resolved.current;
+    resolved.current = true;
     if (isAuthenticated && userId) {
       wasSignedIn.current = true;
       analytics.identify(userId);
-    } else if (isAuthenticated === false && wasSignedIn.current) {
+    } else if (!isAuthenticated && (wasSignedIn.current || firstResolution)) {
+      if (wasSignedIn.current) analytics.track("auth_logged_out", {});
       wasSignedIn.current = false;
-      analytics.track("auth_logged_out", {});
       analytics.reset();
     }
   }, [isAuthenticated, userId]);

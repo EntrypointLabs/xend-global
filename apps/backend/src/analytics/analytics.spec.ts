@@ -40,10 +40,26 @@ describe('mapPlatformEvent', () => {
         payment_id: 'pay-1',
         amount_bucket: '10-50',
         rail: 'usdc',
+        mode: 'live',
       },
     });
     expect(JSON.stringify(mapped)).not.toContain(SIGNATURE);
     expect(JSON.stringify(mapped)).not.toContain('25000000');
+  });
+
+  it('marks sandbox checkouts as test so live counts can leave them out', () => {
+    for (const topic of [
+      'payment.created',
+      'payment.authorized',
+      'payment.succeeded',
+    ] as const) {
+      const mapped = mapPlatformEvent({
+        topic,
+        key: 'intent-2',
+        payload: { intentId: 'intent-2', merchantId: 'm-1', simulated: true },
+      });
+      expect(mapped?.props.mode).toBe('test');
+    }
   });
 
   it('attributes merchant-only events to the merchant', () => {

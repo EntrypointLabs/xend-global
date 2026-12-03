@@ -32,6 +32,7 @@ import {
 import { TokenPickerSheet } from "@/components/swap/TokenPickerSheet";
 import { getUsdcMint } from "@/utils/cluster";
 import { trackFlow } from "@/utils/analytics";
+import { useBankSendRoute } from "@/hooks/useFiat";
 import type { BankRecipient, SendMode } from "./bankAccount";
 
 export interface SendFlowModalRef {
@@ -94,6 +95,11 @@ export const SendFlowModal = forwardRef<BottomSheetModal, SendFlowModalProps>(
       []
     );
 
+    // Route ids are `<provider>:<pair>`; until the route loads the start event
+    // carries no provider rather than a guessed one.
+    const bankRoute = useBankSendRoute();
+    const bankProvider = bankRoute.data?.split(":")[0] || undefined;
+
     const handleSheetChanges = useCallback(
       (index: number) => {
         if (index === -1 && onClose) {
@@ -115,7 +121,7 @@ export const SendFlowModal = forwardRef<BottomSheetModal, SendFlowModalProps>(
       if (mode === "bank")
         trackFlow("naira_withdraw", {
           rail: "bank",
-          provider: "paycrest",
+          provider: bankProvider,
         }).started();
       else trackFlow("send", { rail: "wallet" }).started();
       setStep("Amount");

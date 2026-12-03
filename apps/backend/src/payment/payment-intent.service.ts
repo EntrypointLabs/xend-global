@@ -180,6 +180,7 @@ export class PaymentIntentService implements OnModuleInit {
         displayCurrency: intent.displayCurrency,
         displayAmountMinor: intent.displayAmountMinor,
         expiresAt: intent.expiresAt.toISOString(),
+        ...(intent.mode === 'test' ? { simulated: true } : {}),
       },
       correlationId: intent.id,
     });

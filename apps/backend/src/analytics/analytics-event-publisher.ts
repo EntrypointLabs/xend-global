@@ -35,6 +35,7 @@ export function mapPlatformEvent(event: PlatformEvent): Mapped | null {
     merchant_id: merchantId,
     intent_id: intentId,
   };
+  const mode = p.simulated === true ? 'test' : 'live';
 
   switch (event.topic) {
     case 'payment.created':
@@ -45,6 +46,7 @@ export function mapPlatformEvent(event: PlatformEvent): Mapped | null {
           ...base,
           amount_bucket: bucketUsdcRaw(p.usdcSettlementRaw as string),
           currency: str(p.displayCurrency),
+          mode,
         },
       };
     case 'payment.authorized':
@@ -54,6 +56,7 @@ export function mapPlatformEvent(event: PlatformEvent): Mapped | null {
         props: {
           ...base,
           amount_bucket: bucketUsdcRaw(p.usdcSettlementRaw as string),
+          mode,
         },
       };
     case 'payment.succeeded':
@@ -65,6 +68,7 @@ export function mapPlatformEvent(event: PlatformEvent): Mapped | null {
           payment_id: str(p.paymentId),
           amount_bucket: bucketUsdcRaw(p.usdcSettlementRaw as string),
           rail: p.ngnSettledMinor != null ? 'ngn' : 'usdc',
+          mode,
         },
       };
     case 'payment.failed':
