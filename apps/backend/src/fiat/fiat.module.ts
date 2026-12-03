@@ -11,6 +11,13 @@ import { BankRecipientsService } from './banking/recipients.service';
 import { BankNotificationInbox } from './banking/notification-inbox';
 import { BankNotificationRequeryService } from './banking/notification-requery.service';
 import { NombaWebhookController } from './banking/nomba-webhook.controller';
+import { BitnobWebhookController } from './banking/bitnob-webhook.controller';
+import { BitnobDepositsService } from './banking/bitnob-deposits.service';
+import { NairaLedgerService } from './banking/naira-ledger.service';
+import {
+  NairaLedgerController,
+  NairaLedgerLocalController,
+} from './banking/naira-ledger.controller';
 import { UnifiedLocalController } from './unified/unified-local.controller';
 import { UnifiedLocalGuard } from './unified/unified-local.guard';
 import { UnifiedFiatWorker } from './unified/unified.worker';
@@ -49,6 +56,9 @@ import { PajModule } from '../settlement/providers/paj/paj.module';
   exports: [BankingRegistry],
   controllers: [
     NombaWebhookController,
+    BitnobWebhookController,
+    NairaLedgerController,
+    NairaLedgerLocalController,
     NairaTransfersController,
     NairaTransfersLocalController,
     BankRecipientsController,
@@ -65,6 +75,8 @@ import { PajModule } from '../settlement/providers/paj/paj.module';
   providers: [
     BankNotificationRequeryService,
     BankNotificationInbox,
+    NairaLedgerService,
+    BitnobDepositsService,
     NairaTransfersService,
     BankRecipientsService,
     ObservedBalancesService,

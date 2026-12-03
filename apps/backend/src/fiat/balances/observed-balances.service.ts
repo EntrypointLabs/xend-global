@@ -7,6 +7,7 @@ import { DbService } from '../../db/db.service';
 import { SOLANA_RPC } from '../../solana/solana-rpc.interface';
 import type { SolanaRpc } from '../../solana/solana-rpc.interface';
 import { BankingRegistry } from '../banking/banking.registry';
+import { BitnobDepositsService } from '../banking/bitnob-deposits.service';
 import type { BankAccount } from '../banking/banking-provider.interface';
 import type {
   ObservedBalances,
@@ -47,6 +48,7 @@ export class ObservedBalancesService {
     private readonly config: ConfigService,
     private readonly banking: BankingRegistry,
     @Inject(SOLANA_RPC) private readonly rpc: SolanaRpc,
+    private readonly bitnobDeposits: BitnobDepositsService,
   ) {}
 
   async get(ownerId: string): Promise<ObservedBalances> {
@@ -144,6 +146,7 @@ export class ObservedBalancesService {
 
   private async naira(ownerId: string): Promise<ObservedHolding> {
     const provider = this.config.get<string>('FIAT_NGN_ACCOUNT_PROVIDER');
+    if (provider === 'bitnob') return this.ledgerNaira(ownerId);
     if (provider !== 'paga' && provider !== 'nomba')
       return unavailable('NGN', 'BANK_PROVIDER_NOT_CONFIGURED');
     const rows = await this.db.client.execute(sql`
@@ -188,6 +191,30 @@ export class ObservedBalancesService {
         status: 'available',
         amountMinor: balance.amountMinor,
         observedAt: new Date(time).toISOString(),
+        reason: null,
+      };
+    } catch {
+      return unavailable('NGN', 'BANK_BALANCE_UNAVAILABLE');
+    }
+  }
+
+  /**
+   * Bitnob keeps every Consumer's naira in one company balance, so the
+   * Consumer's share is what Prydd's ledger records, not a provider read.
+   */
+  private async ledgerNaira(ownerId: string): Promise<ObservedHolding> {
+    try {
+      const statement = await this.bitnobDeposits.nairaStatement(ownerId);
+      if (!statement.available)
+        return unavailable('NGN', 'BANK_PROVIDER_NOT_CONFIGURED');
+      if (statement.balanceMinor === null)
+        return unavailable('NGN', 'BANK_ACCOUNT_UNAVAILABLE');
+      return {
+        currency: 'NGN',
+        decimals: 2,
+        status: 'available',
+        amountMinor: statement.balanceMinor,
+        observedAt: new Date().toISOString(),
         reason: null,
       };
     } catch {

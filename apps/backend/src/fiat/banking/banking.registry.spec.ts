@@ -9,6 +9,8 @@ function fixtureConfig(values: Record<string, string>) {
     NOMBA_SANDBOX_CLIENT_ID: '',
     NOMBA_SANDBOX_CLIENT_SECRET: '',
     NOMBA_SANDBOX_ACCOUNT_ID: '',
+    BITNOB_SANDBOX_CLIENT_ID: '',
+    BITNOB_SANDBOX_CLIENT_SECRET: '',
     ...values,
   });
 }
@@ -143,5 +145,66 @@ describe('banking adapter selection', () => {
       }),
     );
     expect(registry.capabilities()).toEqual([]);
+  });
+  it('offers Bitnob for accounts and conversion, with no bank payouts yet', () => {
+    const registry = new BankingRegistry(
+      fixtureConfig({
+        NODE_ENV: 'test',
+        FIAT_BANKING_PROVIDERS: 'bitnob',
+        BITNOB_SANDBOX_CLIENT_ID: 'fixture-client',
+        BITNOB_SANDBOX_CLIENT_SECRET: 'fixture-secret',
+      }),
+    );
+    expect(registry.accountProvisioningReady('bitnob')).toBe(true);
+    expect(registry.accountProvider('bitnob')).toBe(registry.bitnob());
+    expect(registry.accountProvider('bitnob').idempotentCreate).toBe(true);
+    expect(registry.capabilities()).toEqual([
+      {
+        provider: 'bitnob',
+        environment: 'sandbox',
+        authentication: 'authenticated',
+        collection: true,
+        bankPayout: false,
+        conversion: true,
+        productionExecution: false,
+      },
+    ]);
+    // Deposits land in the company balance, so there is no per-Consumer
+    // balance to read and nothing here may stand in for one.
+    expect(registry.balanceReader('bitnob')).toBeNull();
+    expect(registry.accountReader('bitnob')).toBeNull();
+    expect(registry.payoutProvider()).toBeNull();
+    expect(() => registry.get('bitnob')).toThrow('BANK_PROVIDER_UNAVAILABLE');
+  });
+  it('leaves Bitnob out without both credentials, and always in production', () => {
+    const partial = new BankingRegistry(
+      fixtureConfig({
+        NODE_ENV: 'test',
+        FIAT_BANKING_PROVIDERS: 'bitnob',
+        BITNOB_SANDBOX_CLIENT_ID: 'fixture-client',
+      }),
+    );
+    expect(partial.accountProvisioningReady('bitnob')).toBe(false);
+    expect(partial.bitnob()).toBeNull();
+    expect(() => partial.accountProvider('bitnob')).toThrow(
+      'BANK_PROVIDER_UNAVAILABLE',
+    );
+    const production = new BankingRegistry(
+      fixtureConfig({
+        NODE_ENV: 'production',
+        FIAT_BANKING_PROVIDERS: 'bitnob',
+        BITNOB_SANDBOX_CLIENT_ID: 'fixture-client',
+        BITNOB_SANDBOX_CLIENT_SECRET: 'fixture-secret',
+      }),
+    );
+    expect(production.accountProvisioningReady('bitnob')).toBe(false);
+    expect(production.capabilities()).toEqual([]);
+  });
+  it('still opens Nomba and Paga accounts through the same door', () => {
+    const registry = new BankingRegistry(
+      fixtureConfig({ NODE_ENV: 'test', FIAT_BANKING_PROVIDERS: 'nomba' }),
+    );
+    expect(registry.accountProvider('nomba')).toBe(registry.get('nomba'));
+    expect(registry.accountProvider('nomba').idempotentCreate).toBeUndefined();
   });
 });

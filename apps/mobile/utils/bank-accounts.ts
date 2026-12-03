@@ -8,12 +8,17 @@ export const BankAccountInputSchema = z
       .string()
       .regex(/^\d{11}$/)
       .optional(),
+    dateOfBirth: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+    phoneNumber: z.string().trim().min(7).max(20).optional(),
   })
   .strict();
 export type BankAccountInput = z.infer<typeof BankAccountInputSchema>;
 export const BankAccountRecordSchema = z.object({
   id: z.string(),
-  provider: z.enum(["nomba", "paga"]),
+  provider: z.enum(["nomba", "paga", "bitnob"]),
   environment: z.literal("sandbox"),
   currency: z.literal("NGN"),
   status: z.enum(["creating", "active", "needs_attention"]),
@@ -32,9 +37,10 @@ export const BankAccountRecordSchema = z.object({
   updatedAt: z.string(),
 });
 export const BankAccountsSchema = z.object({
-  provider: z.enum(["nomba", "paga"]).nullable(),
+  provider: z.enum(["nomba", "paga", "bitnob"]).nullable(),
   environment: z.literal("sandbox"),
   available: z.boolean(),
   reconciliationAvailable: z.boolean(),
+  resubmissionAvailable: z.boolean().optional(),
   accounts: z.array(BankAccountRecordSchema),
 });

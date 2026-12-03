@@ -139,6 +139,7 @@ const CLOSED_TO_ENTRY: readonly string[] = [
   'GET /fiat/banking/accounts',
   'GET /fiat/banking/banks',
   'GET /fiat/banking/capabilities',
+  'GET /fiat/banking/ledger',
   'GET /fiat/banking/transfers',
   'GET /fiat/orders',
   'GET /fiat/orders/:id',
@@ -172,6 +173,7 @@ const CLOSED_TO_ENTRY: readonly string[] = [
   'GET /dev/fiat/balances',
   'GET /dev/fiat/banking/accounts',
   'GET /dev/fiat/banking/banks',
+  'GET /dev/fiat/banking/ledger',
   'GET /dev/fiat/banking/transfers',
   'GET /dev/fiat/unified',
   'POST /dev/fiat/banking/accounts',
@@ -239,6 +241,8 @@ const CLOSED_TO_ENTRY: readonly string[] = [
   'POST /webhooks/helius',
   // Nomba HMAC authenticates this receiver, never a Consumer session.
   'POST /webhooks/nomba/sandbox',
+  // Bitnob's signature over the raw body authenticates this receiver.
+  'POST /webhooks/bitnob',
   // Provider callbacks: each proves itself and only triggers a re-read.
   'POST /webhooks/fiat/paj/orders/:orderId/:token',
   'POST /webhooks/fiat/paj/kyc',

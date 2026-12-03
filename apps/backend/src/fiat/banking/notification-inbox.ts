@@ -3,13 +3,17 @@ import { createHash, randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { DbService } from '../../db/db.service';
 
-/** Provider-authenticated identity fields only. Monetary fields require requery. */
-export interface BankNotification {
+/** What every provider's notification is filed and de-duplicated by. */
+export interface BankNotificationIdentity {
   eventType: string;
   requestId: string;
   merchantId: string;
-  walletId: string;
   transactionId: string;
+}
+
+/** Provider-authenticated identity fields only. Monetary fields require requery. */
+export interface BankNotification extends BankNotificationIdentity {
+  walletId: string;
   transactionType: string;
   transactionTime: string;
   responseCode: string;
@@ -19,10 +23,10 @@ export interface BankNotification {
 export class BankNotificationInbox {
   constructor(private readonly db: DbService) {}
 
-  async receive(
+  async receive<T extends BankNotificationIdentity>(
     provider: string,
     environment: 'sandbox' | 'production',
-    notification: BankNotification,
+    notification: T,
   ) {
     const encoded = JSON.stringify(notification);
     const hash = createHash('sha256').update(encoded).digest('hex');

@@ -14,6 +14,7 @@ import { DbService } from '../../db/db.service';
 import { ConsumerAuthGuard } from '../../auth/consumer-auth.guard';
 import { SOLANA_RPC } from '../../solana/solana-rpc.interface';
 import { BankingRegistry } from '../banking/banking.registry';
+import { BitnobDepositsService } from '../banking/bitnob-deposits.service';
 import { ObservedBalancesService } from './observed-balances.service';
 import type { ObservedBalances } from './observed-balances.types';
 import { ObservedBalancesController } from './observed-balances.controller';
@@ -96,6 +97,7 @@ describePg('observed balances HTTP + PostgreSQL', () => {
             }),
           },
         },
+        { provide: BitnobDepositsService, useValue: {} },
         {
           provide: SOLANA_RPC,
           useValue: {

@@ -1,5 +1,6 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { BitnobAdapter } from './bitnob.adapter';
 import { NombaAdapter } from './nomba.adapter';
 import { NombaSandboxAuth } from './nomba-auth';
 import { PagaProvider } from './paga.provider';
@@ -17,6 +18,7 @@ type BankProvider = BankAccountProvider & BankPayoutProvider;
 export class BankingRegistry {
   private readonly providers = new Map<string, BankProvider>();
   private readonly authenticated = new Set<string>();
+  private readonly bitnobAdapter: BitnobAdapter | null = null;
   constructor(config: ConfigService) {
     if (config.get<string>('NODE_ENV') === 'production') return;
     const enabled = new Set(
@@ -68,9 +70,15 @@ export class BankingRegistry {
         this.authenticated.add('paga');
       }
     }
+    if (enabled.has('bitnob')) {
+      const clientId = config.get<string>('BITNOB_SANDBOX_CLIENT_ID');
+      const clientSecret = config.get<string>('BITNOB_SANDBOX_CLIENT_SECRET');
+      if (clientId && clientSecret)
+        this.bitnobAdapter = new BitnobAdapter({ clientId, clientSecret });
+    }
   }
   capabilities() {
-    return [...this.providers.keys()].map((provider) => ({
+    const banks = [...this.providers.keys()].map((provider) => ({
       provider,
       environment: 'sandbox' as const,
       authentication: this.authenticated.has(provider)
@@ -81,9 +89,32 @@ export class BankingRegistry {
       conversion: false,
       productionExecution: false,
     }));
+    return this.bitnobAdapter
+      ? [
+          ...banks,
+          {
+            provider: this.bitnobAdapter.name,
+            environment: 'sandbox' as const,
+            authentication: 'authenticated' as const,
+            collection: true,
+            bankPayout: false,
+            conversion: true,
+            productionExecution: false,
+          },
+        ]
+      : banks;
   }
   accountProvisioningReady(name: string): boolean {
+    if (name === 'bitnob') return this.bitnobAdapter !== null;
     return this.providers.has(name) && this.authenticated.has(name);
+  }
+  /** Whoever opens naira accounts under that name, with or without bank payouts. */
+  accountProvider(name: string): BankAccountProvider {
+    if (name === 'bitnob' && this.bitnobAdapter) return this.bitnobAdapter;
+    return this.get(name);
+  }
+  bitnob(): BitnobAdapter | null {
+    return this.bitnobAdapter;
   }
   accountReader(name: string): BankAccountReader | null {
     if (!this.authenticated.has(name)) return null;

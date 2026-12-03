@@ -149,3 +149,59 @@ When PAJ provides the webhook secret, add `X-PAJ-Signature` verification to both
 To go live: set `PAJ_API_KEY`, `PAYCREST_API_KEY`, `PAYCREST_API_SECRET` and `FIAT_WEBHOOK_BASE_URL` (`PAJ_WEBHOOK_SECRET` is not used by the consumer ramps yet); set `FIAT_ENABLED_PROVIDERS=paj,paycrest` and `FIAT_PRODUCTION_PROVIDERS=paj,paycrest`; PAJ enabled KYC for the business on 2026-11-30; ask them to set its `kycWebhookURL` to `/webhooks/fiat/paj/kyc`; point the Paycrest dashboard webhook at `/webhooks/fiat/paycrest`; apply migration `0065_fiat_verifications`.
 
 Mobile: Receive → Fiat opens `app/add-naira.tsx`; Send → To bank account uses the payout bank list and a review step; `app/verify-identity.tsx` handles the BVN check. `EXPO_PUBLIC_SEED_DEMO=true` drives all three against `utils/devSeedFiat.ts` (demo code `123456`).
+
+## Bitnob: one reusable naira account per Consumer (sandbox)
+
+`banking/bitnob.adapter.ts` talks to Bitnob's Business API. It is the first provider here that covers the whole reusable-account path with one integration:
+
+- A permanent naira account per Consumer, opened from their name, date of birth, phone number and BVN. Anyone can pay into it.
+- Reading a deposit back from the account it was paid into.
+- Selling an exact naira amount for USDC at a locked price (quote, then order).
+- Sending USDC from the company balance to a Solana address.
+
+Two facts shape everything built on it. Deposits credit **the company's** naira balance, never a per-Consumer one, so attributing a deposit and recording any naira a Consumer keeps is Prydd's job. And sandbox and live share one host, with the credentials choosing between them, so every call first confirms the keys are sandbox keys and refuses live ones.
+
+### What works now
+
+- `FIAT_BANKING_PROVIDERS=bitnob` and `FIAT_NGN_ACCOUNT_PROVIDER=bitnob` with the two `BITNOB_SANDBOX_*` credentials make `POST /fiat/banking/accounts` open a Bitnob account. The body needs `bvn`, `dateOfBirth` (YYYY-MM-DD) and `phoneNumber` as well as the name and email. None of them is stored.
+- A refusal Bitnob gives outright (details that do not match the BVN record, a BVN check that is down, accounts not enabled yet) removes the claim and returns a typed error, so the person can correct their details and ask again.
+- An attempt whose outcome is unknown stays `needs_attention`. Because Bitnob returns the same account for a repeated reference, submitting the details again repeats that attempt under its original reference instead of opening a second account. `resubmissionAvailable` on `GET /fiat/banking/accounts` says when that applies.
+- `POST /webhooks/bitnob` verifies the signature over the raw body with `BITNOB_SANDBOX_WEBHOOK_SECRET` and files deposit, trade and transfer events in `fiat_bank_notifications`. Filing one credits nobody; a filed deposit starts the read described below.
+- The provider's own account and customer ids are kept in the stored account and never returned to the app.
+
+### A deposit stays as naira
+
+A deposit is kept as naira on the Consumer's ledger, `fiat_naira_ledger`. Bitnob holds the money in the company balance; the ledger is what says whose it is. Rows are only ever added, the balance is their sum, and one Bitnob transaction can be credited once.
+
+- `banking/bitnob-deposits.service.ts` reads each delivered deposit back from the account it named and credits the amount Bitnob reports, never the amount the delivery claimed. A delivery that claimed a different amount is flagged `needs_attention` after the real amount is credited.
+- A deposit Bitnob does not show yet, one still pending, or one for an account still being opened is looked at again with a growing delay, six times, then left `needs_attention`.
+- Nothing polls. A delivery starts the work, a failed look arms one retry, and deliveries a restart left behind are picked up once at boot.
+- `GET /fiat/banking/ledger` returns the Consumer's naira balance and the entries behind it. Before answering it reads the Consumer's account at Bitnob, at most once every 15 seconds, and credits any settled deposit whose delivery never arrived. So local testing needs no public webhook URL.
+- `GET /fiat/balances` reports the same ledger balance as the naira holding when Bitnob is the selected provider.
+
+The table has no migration yet. `banking/naira-ledger.schema.sql` is what `drizzle-kit generate` emits for it from `schema.ts`, and the integration tests build the table from that file. Run `npm run db:generate` on a branch that has the latest migrations, check the result matches, then delete the file and point `naira-ledger.pg.spec.ts` at the migration.
+
+### What does not exist yet
+
+Kept naira can be seen and nothing else. Still to build: sending it to a bank (Bitnob's payout calls are not in the adapter), converting it to USDC on request (the adapter can quote, convert and send, but nothing drives it), a Consumer's choice between keeping and converting, and showing deposits in Activity. The app has no screen for the balance or for the identity details an account needs. Production stays switched off in the registry, the webhook, the adapter and the deposits service.
+
+Before any of that carries real money, the ledger total has to be checked against Bitnob's company balance on a schedule or on demand. Nothing does that yet.
+
+### First contact with the sandbox
+
+```sh
+node --env-file=apps/backend/.env apps/backend/scripts/probe-bitnob-adapter.cjs
+```
+
+It only reads: whether the keys are sandbox keys, whether both balances can be read, whether naira to USDC is enabled for the account, and whether USDC can be sent on Solana.
+
+The adapter was written from Bitnob's published API and has not met the sandbox. These are the places it is strict on purpose, and so the first to check if account opening fails there:
+
+- The created customer must come back with the same email, phone number and BVN that were sent. If Bitnob masks or omits the BVN in its response, every open is refused as `details_in_use`.
+- A new account must already be `active` with a ten-digit number in the create response.
+- A naira quote must echo the exact amount asked for, in naira with two decimals.
+- A filled order must report the USDC received in `filled_quantity`.
+- Each deposit must have its own `transaction_id`. Two rows sharing one are refused as `BITNOB_DEPOSIT_AMBIGUOUS` rather than credited once.
+- An account's transactions must list newest first, since catching up reads the first hundred.
+
+Bitnob documents ₦500 to ₦10,000,000 per conversion, a 30 second quote, and a one dollar minimum on withdrawals with the network fee charged on top. A small deposit can therefore be convertible but not yet sendable.
