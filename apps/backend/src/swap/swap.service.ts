@@ -314,6 +314,7 @@ export class SwapService {
         venues: price.venues,
         inputDecimals,
         outputDecimals,
+        ...(payFiatOrderId ? { payoutOrderId: payFiatOrderId } : {}),
       },
       PREPARED_TX_TTL_SECONDS,
     );

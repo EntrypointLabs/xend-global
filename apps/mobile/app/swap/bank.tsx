@@ -29,18 +29,27 @@ type Check =
   | { state: "idle" }
   | { state: "checking" }
   | { state: "found"; recipient: BankRecipient }
-  | { state: "failed"; message: string };
+  | { state: "failed"; message: string; retryable: boolean };
 
 const BANK_LIST_STALE_MS = 6 * 60 * 60 * 1000;
 
-function failureMessage(error: unknown, bankName: string): string {
+function failure(error: unknown, bankName: string) {
   if (error instanceof BankAccountNotFoundError)
-    return `No account with this number at ${bankName}.`;
+    return {
+      message: `No account with this number at ${bankName}.`,
+      retryable: false,
+    };
   if (apiErrorStatus(error) === 429)
-    return (
-      apiErrorMessage(error) ?? "Too many checks. Try again in a few minutes."
-    );
-  return `We couldn't reach ${bankName}. Try again or pick another bank.`;
+    return {
+      message:
+        apiErrorMessage(error) ??
+        "Too many checks. Try again in a few minutes.",
+      retryable: false,
+    };
+  return {
+    message: `We couldn't reach ${bankName}. Try again or pick another bank.`,
+    retryable: true,
+  };
 }
 
 /** "Paycom (Opay)" reads as Opay; the legal suffixes are noise in a chip. */
@@ -108,10 +117,7 @@ export default function SwapPayoutBank() {
       });
     } catch (error) {
       if (id !== checkId.current) return;
-      setCheck({
-        state: "failed",
-        message: failureMessage(error, picked.name),
-      });
+      setCheck({ state: "failed", ...failure(error, picked.name) });
     }
   };
 
@@ -142,6 +148,8 @@ export default function SwapPayoutBank() {
   };
 
   const found = check.state === "found" ? check.recipient : null;
+  const canRetry =
+    check.state === "failed" && check.retryable && isComplete && !!bank;
 
   const proceed = () => {
     if (!found) return;
@@ -162,7 +170,14 @@ export default function SwapPayoutBank() {
       leave="back"
       avoidKeyboard
       footer={
-        <PillButton title="Continue" disabled={!found} onPress={proceed} />
+        canRetry && bank ? (
+          <PillButton
+            title="Try again"
+            onPress={() => void lookUp(accountNumber, bank)}
+          />
+        ) : (
+          <PillButton title="Continue" disabled={!found} onPress={proceed} />
+        )
       }
     >
       <Typography

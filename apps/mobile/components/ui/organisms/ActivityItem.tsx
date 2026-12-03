@@ -20,6 +20,7 @@ import {
   earnUsdLabel,
   rampTokenAmountLabel,
   rampTokenSymbol,
+  rampSoldSide,
   statusLabel,
   swapAmountLabel,
   swapPairLabel,
@@ -227,6 +228,11 @@ function RampItem({
       size={26}
     />
   );
+  const sold = rampSoldSide(entry);
+  const soldSymbol = sold
+    ? describeToken(sold.mint, sold.symbol, sold.name).symbol || "Token"
+    : null;
+  const amountBelow = (sold && swapAmountLabel(sold)) ?? tokenAmount;
   const valueColorClass = isInactive
     ? tone.muted
     : isSend
@@ -242,7 +248,18 @@ function RampItem({
           where it came from on top, where it went below. */}
       <View className="h-[40px] w-[40px]">
         <View className="absolute left-0 top-0">
-          {isSend ? tokenMark : <RampMark ramp={ramp} size={26} />}
+          {sold ? (
+            <TokenMark
+              mint={sold.mint}
+              label={soldSymbol ?? "?"}
+              iconUrl={sold.iconUrl}
+              size={26}
+            />
+          ) : isSend ? (
+            tokenMark
+          ) : (
+            <RampMark ramp={ramp} size={26} />
+          )}
         </View>
         <View
           className={cn(
@@ -267,7 +284,11 @@ function RampItem({
               {rampCounterparty(ramp)}
             </Typography>
             <Typography weight="500" className={cn("text-sm", tone.muted)}>
-              {isSend ? " · USD → NGN" : ` · NGN → ${tokenSymbol ?? "USD"}`}
+              {sold
+                ? ` · ${soldSymbol} → NGN`
+                : isSend
+                  ? " · USD → NGN"
+                  : ` · NGN → ${tokenSymbol ?? "USD"}`}
             </Typography>
           </View>
         </View>
@@ -284,7 +305,7 @@ function RampItem({
             {naira}
           </Typography>
           <Typography weight="500" className={cn("text-xs", tone.muted)}>
-            {tokenAmount}
+            {amountBelow}
           </Typography>
         </View>
       </View>

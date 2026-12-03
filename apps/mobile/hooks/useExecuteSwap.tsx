@@ -207,6 +207,7 @@ export function useExecuteSwap() {
           account: account.address,
           signature,
           createdAt: new Date().toISOString(),
+          ...(payout ? { payout: true as const } : {}),
           pay: {
             mint: pair.pay.mint,
             amountRaw: quote.amountInRaw,

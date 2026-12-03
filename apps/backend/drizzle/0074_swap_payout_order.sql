@@ -1,0 +1,1 @@
+ALTER TABLE "swaps" ADD COLUMN "payout_order_id" text;

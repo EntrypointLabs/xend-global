@@ -15,6 +15,7 @@ import {
   mapTransferRowToActivityEntry,
   mapTransferRowsToActivityEntries,
   pendingSwapEntries,
+  rampSoldSide,
   rampTokenAmountLabel,
   rampTokenSymbol,
   statusLabel,
@@ -1279,5 +1280,110 @@ describe("naira ramps", () => {
       receive: { mint: USDC_MINT, amountRaw: "75000000" },
     });
     expect(swapAmountLabel(entry.swap!.pay)).toBe("0.5 SOL");
+  });
+});
+
+describe("a token sold to a bank", () => {
+  const SOL = "So11111111111111111111111111111111111111112";
+  const usdc = USDC_MINT;
+  const originalUsdc = process.env.EXPO_PUBLIC_USDC_MINT_ADDRESS;
+  beforeEach(() => {
+    process.env.EXPO_PUBLIC_USDC_MINT_ADDRESS = USDC_MINT;
+  });
+  afterAll(() => {
+    process.env.EXPO_PUBLIC_USDC_MINT_ADDRESS = originalUsdc;
+  });
+  const ctx = { selfAddress: SELF, decimalsByMint: {} };
+  const ramp = {
+    orderId: "order-1",
+    direction: "send" as const,
+    orderStatus: "processing" as const,
+    fiatCurrency: "NGN" as const,
+    fiatAmountMinor: "983100",
+    fiatDecimals: 2,
+    rate: "1438.87",
+    feeMinor: null,
+    counterpartyName: "Ada Obi",
+    bankName: "Kuda",
+    bankCode: "50211",
+    logoKey: null,
+    accountLast4: "5396",
+  };
+  const details = {
+    pay: {
+      mint: SOL,
+      amountRaw: "100000000",
+      decimals: 9,
+      tokenName: null,
+      tokenSymbol: "SOL",
+      tokenIconUrl: null,
+    },
+    receive: {
+      mint: usdc,
+      amountRaw: "6862917",
+      decimals: 6,
+      tokenName: null,
+      tokenSymbol: "USDC",
+      tokenIconUrl: null,
+    },
+    venues: ["Quantum"],
+  };
+  const leg = (overrides: Partial<TransferRow>) =>
+    makeRow({
+      swap: true,
+      swapDetails: details,
+      signature: "sig-sale",
+      ramp,
+      ...overrides,
+    });
+
+  it("is one bank send led by the payout deposit, naming what was sold", () => {
+    const [entry, ...rest] = mapTransferRowsToActivityEntries(
+      [
+        leg({ id: "sol", mint: SOL, amountRaw: "100000000", decimals: 9 }),
+        leg({ id: "usdc", mint: usdc, amountRaw: "6830000", decimals: 6 }),
+      ],
+      ctx
+    );
+    expect(rest).toEqual([]);
+    expect(entry.id).toBe("usdc");
+    expect(entry.ramp?.orderId).toBe("order-1");
+    expect(entry.amountRaw).toBe("6830000");
+    expect(rampSoldSide(entry)?.mint).toBe(SOL);
+    expect(swapAmountLabel(rampSoldSide(entry)!)).toBe("0.1 SOL");
+    expect(statusLabel(entry)).toBe("Sent");
+  });
+
+  it("reads as the bank send before the deposit leg is indexed", () => {
+    const [entry] = mapTransferRowsToActivityEntries(
+      [leg({ id: "sol", mint: SOL, amountRaw: "100000000", decimals: 9 })],
+      ctx
+    );
+    expect(entry.ramp?.orderId).toBe("order-1");
+    expect(entry.direction).toBe("send");
+    expect(entry.mint).toBe(usdc);
+    expect(entry.amountRaw).toBe("6862917");
+    expect(entry.decimals).toBe(6);
+  });
+
+  it("names nothing sold when the bank send was paid in USDC", () => {
+    const entry = mapTransferRowToActivityEntry(
+      makeRow({ mint: usdc, ramp }),
+      ctx
+    );
+    expect(rampSoldSide(entry)).toBeNull();
+  });
+
+  it("is left to the feed while pending, so it never shows as a swap into USDC", () => {
+    const pending = {
+      account: SELF,
+      signature: "sig-sale",
+      createdAt: "2026-12-03T16:23:45.000Z",
+      payout: true as const,
+      pay: { mint: SOL, amountRaw: "100000000", decimals: 9, symbol: "SOL" },
+      receive: { mint: usdc, decimals: 6, symbol: "USDC" },
+      venues: ["Quantum"],
+    };
+    expect(pendingSwapEntries([pending], [], SELF)).toEqual([]);
   });
 });
