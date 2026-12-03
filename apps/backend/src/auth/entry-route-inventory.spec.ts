@@ -151,6 +151,7 @@ const CLOSED_TO_ENTRY: readonly string[] = [
   'POST /fiat/banking/transfers',
   'POST /fiat/banking/transfers/quotes',
   'POST /fiat/orders',
+  'POST /fiat/orders/:id/release',
   'POST /fiat/orders/:id/simulate',
   'POST /fiat/quotes',
   'POST /fiat/unified/orders',
