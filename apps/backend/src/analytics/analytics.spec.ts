@@ -33,9 +33,10 @@ describe('mapPlatformEvent', () => {
     });
     expect(mapped).toEqual({
       event: 'server_payment_succeeded',
-      subject: { consumerId: 'c-1' },
+      subject: { anonymous: 'intent:intent-1' },
       props: {
         merchant_id: 'm-1',
+        consumer_id: 'c-1',
         intent_id: 'intent-1',
         payment_id: 'pay-1',
         amount_bucket: '10-50',
@@ -60,6 +61,30 @@ describe('mapPlatformEvent', () => {
       });
       expect(mapped?.props.mode).toBe('test');
     }
+  });
+
+  it('keeps one subject across a payment as its actors change', () => {
+    const subjects = (
+      [
+        ['payment.created', { intentId: 'i-9', merchantId: 'm-1' }],
+        [
+          'payment.authorized',
+          { intentId: 'i-9', merchantId: 'm-1', consumerId: 'c-1' },
+        ],
+        [
+          'payment.succeeded',
+          { intentId: 'i-9', merchantId: 'm-1', consumerId: 'c-1' },
+        ],
+        ['payment.failed', { intentId: 'i-9', reason: 'x' }],
+      ] as const
+    ).map(
+      ([topic, payload]) =>
+        mapPlatformEvent({ topic, key: 'i-9', payload: { ...payload } })
+          ?.subject,
+    );
+    expect(new Set(subjects.map((s) => JSON.stringify(s)))).toEqual(
+      new Set([JSON.stringify({ anonymous: 'intent:i-9' })]),
+    );
   });
 
   it('attributes merchant-only events to the merchant', () => {

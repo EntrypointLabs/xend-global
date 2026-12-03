@@ -9,6 +9,7 @@
  */
 export type ServerEventProps = {
   merchant_id?: string;
+  consumer_id?: string;
   intent_id?: string;
   payment_id?: string;
   amount_bucket?: string;

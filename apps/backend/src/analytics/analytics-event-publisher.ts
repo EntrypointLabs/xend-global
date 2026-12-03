@@ -26,13 +26,19 @@ export function mapPlatformEvent(event: PlatformEvent): Mapped | null {
   const merchantId = str(p.merchantId);
   const consumerId = str(p.consumerId);
   const intentId = str(p.intentId);
-  const subject: EventSubject = consumerId
-    ? { consumerId }
-    : merchantId
-      ? { merchantId }
-      : { anonymous: `intent:${intentId ?? event.key}` };
+  // A payment's events name different actors as it moves (created by the
+  // merchant, authorized by the Consumer, failed with neither), so all of them
+  // belong to the intent; a funnel over one payment then stays one person.
+  const subject: EventSubject = event.topic.startsWith('payment.')
+    ? { anonymous: `intent:${intentId ?? event.key}` }
+    : consumerId
+      ? { consumerId }
+      : merchantId
+        ? { merchantId }
+        : { anonymous: `intent:${intentId ?? event.key}` };
   const base: ServerEventProps = {
     merchant_id: merchantId,
+    consumer_id: consumerId,
     intent_id: intentId,
   };
   const mode = p.simulated === true ? 'test' : 'live';

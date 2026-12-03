@@ -23,6 +23,9 @@ const URL_PROPS = [
   "$initial_referrer",
   "$pathname",
   "$initial_pathname",
+  "$session_entry_url",
+  "$session_entry_referrer",
+  "$session_entry_pathname",
 ];
 
 let currentScreen = "/";
@@ -32,7 +35,7 @@ let currentScreen = "/";
  * browser SDK's automatic URL properties are cut down to the origin plus the
  * route pattern this app last reported.
  */
-function stripUrls(event: CaptureResult | null): CaptureResult | null {
+export function stripUrls(event: CaptureResult | null): CaptureResult | null {
   if (!event) return event;
   const scrub = (bag: Record<string, unknown> | undefined) => {
     if (!bag) return;
